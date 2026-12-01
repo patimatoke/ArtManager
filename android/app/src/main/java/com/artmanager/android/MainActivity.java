@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
  private boolean registrationMode;
  private JSONObject currentOrder;
  private long currentOrderId;
+ private String pendingGalleryTitle="", pendingGalleryDescription="", pendingGalleryCategory="Другое";
 
  @Override protected void onCreate(Bundle state) {
   super.onCreate(state); getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG);
@@ -104,6 +105,7 @@ public class MainActivity extends Activity {
   TextView note=message(); note.setText("Общий аккаунт: заказы синхронизируются через сервер ArtManager."); content.addView(note);
   if("CLIENT".equals(userRole)){Button create=button("＋ Создать заказ");content.addView(create);create.setOnClickListener(v->showCreateOrder());}
   Button orders=button("Мои заказы"); content.addView(orders); orders.setOnClickListener(v->loadOrders());
+  Button gallery=button("Галерея работ"); content.addView(gallery); gallery.setOnClickListener(v->loadGallery());
   Button logout=button("Выйти из аккаунта"); content.addView(logout); logout.setOnClickListener(v->{accessToken=null;showAuthScreen();});
  }
 
@@ -237,13 +239,55 @@ public class MainActivity extends Activity {
  private Spinner spinner(){Spinner s=new Spinner(this);s.setBackgroundColor(CARD);return s;}
  private void setSpinner(Spinner s,String[] values){ArrayAdapter<String>a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(a);}
  private void pickReference(){Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("image/*");startActivityForResult(intent,4102);}
- @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){super.onActivityResult(requestCode,resultCode,data);if(requestCode==4102&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){Uri uri=data.getData();toast("Загружаем изображение…");executor.execute(()->{try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){if(in==null)throw new IOException("Не удалось открыть изображение.");byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){out.write(buffer,0,n);if(out.size()>10*1024*1024)throw new IOException("Максимальный размер изображения — 10 МБ.");}String name="reference.jpg";String mime=getContentResolver().getType(uri);if(mime==null)mime="image/jpeg";Api.upload(apiUrl,"/api/orders/"+currentOrderId+"/references",out.toByteArray(),name,mime,accessToken);runOnUiThread(()->{toast("Референс прикреплён!");loadOrder(currentOrderId);});}
-   catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});}}
+ @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+  super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK||data==null||data.getData()==null)return;Uri uri=data.getData();if(requestCode==4102){uploadReference(uri);return;}if(requestCode==4103)uploadGalleryArtwork(uri);
+ }
+ private byte[] readPickedImage(Uri uri)throws Exception{try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+  if(in==null)throw new IOException("Не удалось открыть изображение.");byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){out.write(buffer,0,n);if(out.size()>10*1024*1024)throw new IOException("Максимальный размер изображения — 10 МБ.");}return out.toByteArray();}}
+ private void uploadReference(Uri uri){toast("Загружаем изображение…");executor.execute(()->{try{String mime=getContentResolver().getType(uri);if(mime==null)mime="image/jpeg";Api.upload(apiUrl,"/api/orders/"+currentOrderId+"/references",readPickedImage(uri),"reference",mime,accessToken);runOnUiThread(()->{toast("Референс прикреплён!");loadOrder(currentOrderId);});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});}
+ private void uploadGalleryArtwork(Uri uri){toast("Публикуем работу в галерее…");executor.execute(()->{try{String mime=getContentResolver().getType(uri);if(mime==null)mime="image/jpeg";JSONObject fields=new JSONObject();fields.put("title",pendingGalleryTitle);fields.put("description",pendingGalleryDescription);fields.put("category",pendingGalleryCategory);Api.upload(apiUrl,"/api/gallery",readPickedImage(uri),"artwork",mime,accessToken,fields);runOnUiThread(()->{toast("Работа добавлена в галерею!");loadGallery();});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});}
  private void renderReferences(JSONArray refs){if(refs.length()==0){content.addView(label("Пока нет прикреплённых изображений.",13,false));return;}
   for(int i=0;i<refs.length();i++){JSONObject ref=refs.optJSONObject(i);if(ref==null)continue;long id=ref.optLong("id");Button open=button("Изображение: "+ref.optString("filename","референс"));content.addView(open);open.setOnClickListener(v->previewReference(id,ref.optString("filename","Референс")));}}
  private void previewReference(long id,String filename){toast("Загружаем изображение…");executor.execute(()->{try{byte[] bytes=Api.download(apiUrl,"/api/orders/"+currentOrderId+"/references/"+id+"/file",accessToken);android.graphics.Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length);runOnUiThread(()->{if(bitmap==null){toast("Не удалось открыть изображение.");return;}ImageView image=new ImageView(this);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);image.setMaxHeight(dp(520));new AlertDialog.Builder(this).setTitle(filename).setView(image).setPositiveButton("Закрыть",null).show();});}
   catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});}
 
+ private void loadGallery(){
+  buildPage("Галерея работ","Портфолио художника и опубликованные иллюстрации");feedback=message();feedback.setText("Загружаем галерею…");content.addView(feedback);
+  if("ARTIST".equals(userRole)){Button add=button("＋ Добавить готовую работу");content.addView(add);add.setOnClickListener(v->showGalleryUpload());}
+  Button refresh=button("Обновить галерею");content.addView(refresh);refresh.setOnClickListener(v->loadGallery());
+  executor.execute(()->{try{JSONArray works=Api.requestArray(apiUrl,"GET","/api/gallery",null,accessToken);runOnUiThread(()->renderGallery(works));}catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
+ }
+ private void renderGallery(JSONArray works){
+  if(feedback!=null)content.removeView(feedback);if(works.length()==0){content.addView(label("Здесь пока нет работ. Галерея скоро наполнится творчеством!",14,false));return;}
+  for(int i=0;i<works.length();i++){JSONObject work=works.optJSONObject(i);if(work==null)continue;long id=work.optLong("id");String title=work.optString("title","Без названия");LinearLayout item=card();item.addView(label(title,18,true));
+   String description=work.optString("description","");if(!description.isEmpty())item.addView(label(description,14,false));String category=work.optString("category","");if(!category.isEmpty())item.addView(label("Категория: "+category,12,false));
+   item.addView(label("ARTIST".equals(userRole)?(work.optBoolean("publicVisible",true)?"Опубликовано для клиентов":"Приватная работа"):"Работа художника: "+work.optString("artistName",""),12,false));
+   Button preview=button("Посмотреть изображение");item.addView(preview);preview.setOnClickListener(v->previewArtwork(id,title));
+   if("ARTIST".equals(userRole)){Button visibility=button(work.optBoolean("publicVisible",true)?"Скрыть от клиентов":"Опубликовать для клиентов");item.addView(visibility);visibility.setOnClickListener(v->setArtworkVisibility(work,!work.optBoolean("publicVisible",true)));
+    Button remove=button("Удалить работу");item.addView(remove);remove.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Удалить работу?").setMessage("Иллюстрация «"+title+"» будет удалена из галереи.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->deleteArtwork(id)).show());}
+   LinearLayout.LayoutParams lp=matchWrap();lp.bottomMargin=dp(12);content.addView(item,lp);
+  }
+ }
+ private void showGalleryUpload(){
+  buildPage("Новая работа","Добавь иллюстрацию в своё портфолио");EditText title=field("Название работы","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+  EditText description=field("Описание (необязательно)","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);content.addView(title);content.addView(description);content.addView(label("Категория",14,true));
+  Spinner categories=spinner();String[] values={"Персонажи","Портреты","Фэнтези","Чиби","Фоны","Другое"};setSpinner(categories,values);content.addView(categories);
+  TextView hint=message();hint.setText("JPEG, PNG или WebP. Максимальный размер — 10 МБ. Работа будет опубликована для клиентов.");content.addView(hint);
+  Button choose=button("Выбрать изображение и опубликовать");content.addView(choose);
+  choose.setOnClickListener(v->{String t=title.getText().toString().trim(),d=description.getText().toString().trim();if(t.isEmpty()){toast("Укажи название работы.");return;}if(t.length()>120||d.length()>1000){toast("Название или описание слишком длинное.");return;}
+   pendingGalleryTitle=t;pendingGalleryDescription=d;pendingGalleryCategory=values[categories.getSelectedItemPosition()];Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("image/*");startActivityForResult(intent,4103);});
+  Button back=button("← Назад в галерею");content.addView(back);back.setOnClickListener(v->loadGallery());
+ }
+ private void previewArtwork(long id,String title){
+  toast("Загружаем иллюстрацию…");executor.execute(()->{try{byte[] bytes=Api.download(apiUrl,"/api/gallery/"+id+"/file",accessToken);android.graphics.Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+   runOnUiThread(()->{if(bitmap==null){toast("Не удалось открыть изображение.");return;}ImageView image=new ImageView(this);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);image.setMaxHeight(dp(560));image.setScaleType(ImageView.ScaleType.FIT_CENTER);new AlertDialog.Builder(this).setTitle(title).setView(image).setPositiveButton("Закрыть",null).show();});}
+   catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});
+ }
+ private void setArtworkVisibility(JSONObject work,boolean visible){
+  JSONObject body=new JSONObject();try{body.put("publicVisible",visible);body.put("featured",work.optBoolean("featured",false));body.put("displayOrder",work.optInt("displayOrder",0));body.put("category",work.isNull("category")?"":work.optString("category",""));}catch(Exception ex){toast("Не удалось подготовить изменения.");return;}
+  executor.execute(()->{try{Api.request(apiUrl,"PATCH","/api/gallery/"+work.optLong("id")+"/presentation",body,accessToken);runOnUiThread(()->{toast(visible?"Работа опубликована":"Работа скрыта от клиентов");loadGallery();});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});
+ }
+ private void deleteArtwork(long id){executor.execute(()->{try{Api.delete(apiUrl,"/api/gallery/"+id,accessToken);runOnUiThread(()->{toast("Работа удалена из галереи.");loadGallery();});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});}
  private String statusName(String s){switch(s){case "NEW":return "Новый";case "ACCEPTED":return "Принят";case "IN_PROGRESS":return "В работе";case "WAITING_FOR_CLIENT":return "Ожидает ответа клиента";case "COMPLETED":return "Завершён";case "CANCELLED":return "Отменён";default:return s;}}
  private String typeName(String s){switch(s){case "SKETCH":return "Скетч";case "LINEART":return "Лайнарт";case "FULL_COLOR":return "Цветная работа";case "FULL_ILLUSTRATION":return "Полная иллюстрация";default:return s;}}
  private LinearLayout card(){LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(12),dp(12),dp(12),dp(12));box.setBackgroundColor(BG);return box;}
@@ -289,14 +333,16 @@ public class MainActivity extends Activity {
    java.net.HttpURLConnection c=null;try{c=open(base,"GET",path,token);int status=c.getResponseCode();if(status<200||status>=300)throw new IOException("Не удалось загрузить файл: HTTP "+status);try(java.io.InputStream in=c.getInputStream();java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toByteArray();}}
    finally{if(c!=null)c.disconnect();}
   }
-  static JSONObject upload(String base,String path,byte[] bytes,String filename,String mime,String token)throws Exception{
+  static JSONObject upload(String base,String path,byte[] bytes,String filename,String mime,String token)throws Exception{return upload(base,path,bytes,filename,mime,token,new JSONObject());}
+  static JSONObject upload(String base,String path,byte[] bytes,String filename,String mime,String token,JSONObject fields)throws Exception{
    String boundary="ArtManagerBoundary"+System.currentTimeMillis();java.net.HttpURLConnection c=null;
    try{c=open(base,"POST",path,token);c.setDoOutput(true);c.setRequestProperty("Content-Type","multipart/form-data; boundary="+boundary);
-    try(java.io.OutputStream out=c.getOutputStream()){out.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+filename+"\"\r\nContent-Type: "+mime+"\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));out.write(bytes);out.write(("\r\n--"+boundary+"--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+    try(java.io.OutputStream out=c.getOutputStream()){java.util.Iterator<String> it=fields.keys();while(it.hasNext()){String key=it.next();String value=fields.optString(key,"");out.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\""+key+"\"\r\n\r\n"+value+"\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+     out.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+filename+"\"\r\nContent-Type: "+mime+"\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));out.write(bytes);out.write(("\r\n--"+boundary+"--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));}
     return new JSONObject(read(c));
    }finally{if(c!=null)c.disconnect();}
   }
-
+  static void delete(String base,String path,String token)throws Exception{java.net.HttpURLConnection c=null;try{c=open(base,"DELETE",path,token);read(c);}finally{if(c!=null)c.disconnect();}}
   static JSONObject request(String base,String method,String path,JSONObject body,String token)throws Exception{
    java.net.HttpURLConnection c=null;try{c=open(base,method,path,token);if(body!=null){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json; charset=utf-8");try(java.io.OutputStream o=c.getOutputStream()){o.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}}
     String response=read(c);return response.trim().isEmpty()?new JSONObject():new JSONObject(response);
