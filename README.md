@@ -77,6 +77,18 @@ Order types: `SKETCH`, `LINEART`, `FULL_COLOR`, `FULL_ILLUSTRATION`.
 Backgrounds: `NONE`, `DETAILED`.
 Statuses: `NEW`, `ACCEPTED`, `IN_PROGRESS`, `WAITING_FOR_CLIENT`, `COMPLETED`, `CANCELLED`.
 
+## Artist price list
+
+- `GET /api/prices` — list active services (any signed-in user).
+- `POST /api/prices` — create a service (artist only).
+- `PUT /api/prices/{id}` — edit a service (artist only).
+- `DELETE /api/prices/{id}` — deactivate a service without deleting past order prices (artist only).
+
+A price item contains a title, order type, background type, price in RUB, and optional description.
+When a client selects a matching item while creating an order, the server stores the selected
+price and service title as a snapshot on that order. Later edits to the price list do not
+change prices already attached to existing orders.
+
 ## Order conversation and revisions
 - `GET /api/orders/{id}/messages` — read the order conversation.
 - `POST /api/orders/{id}/messages` — add a comment or revision request.
@@ -92,8 +104,9 @@ Statuses: `NEW`, `ACCEPTED`, `IN_PROGRESS`, `WAITING_FOR_CLIENT`, `COMPLETED`, `
 - Files are stored outside public web paths with random server filenames. Only the artist and order owner can access them.
 
 ## Current limitations / before public launch
-This is still a backend foundation, not a finished desktop or Android app. The JavaFX UI
-has not yet been connected to the full order workflow. Android client, production hosting,
+This is an early working desktop MVP, not a finished public product. The JavaFX client supports
+account access, order creation and queue, order discussion, revision requests, reference uploads
+and previews, status history, and artist-managed pricing. Android client, production hosting,
 cloud object storage, database migrations, automated integration tests, rate limiting,
 email verification, password reset, refresh tokens, encrypted persistent token storage,
 malware/image-content scanning, and formal status-transition rules remain future work.
