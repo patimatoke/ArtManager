@@ -26,6 +26,10 @@ public class ArtManagerApp extends Application {
     private Long selectedOrderId;
     private Map<String,Object> selectedOrder;
     private final Label status = new Label();
+    private List<Map<String,Object>> cachedOrders = new ArrayList<>();
+    private TextField orderSearch;
+    private ComboBox<String> orderStatusFilter;
+    private ComboBox<String> orderSort;
 
     @Override public void start(Stage stage) {
         this.stage = stage;
@@ -100,6 +104,19 @@ public class ArtManagerApp extends Application {
             }
         });
         VBox details = new VBox(10);
+        orderSearch = field("Название, клиент или номер заказа");
+        orderStatusFilter = new ComboBox<>();
+        orderStatusFilter.getItems().addAll("Все статусы", "NEW", "ACCEPTED", "IN_PROGRESS",
+            "WAITING_FOR_CLIENT", "COMPLETED", "CANCELLED");
+        orderStatusFilter.setValue("Все статусы");
+        orderSort = new ComboBox<>();
+        orderSort.getItems().addAll("Сначала новые", "Сначала старые", "По названию");
+        orderSort.setValue("Сначала новые");
+        orderSearch.textProperty().addListener((o,old,value) -> applyOrderFilters(ordersList));
+        orderStatusFilter.setOnAction(e -> applyOrderFilters(ordersList));
+        orderSort.setOnAction(e -> applyOrderFilters(ordersList));
+        VBox filters = new VBox(7, new Label("Поиск заказов"), orderSearch,
+            new Label("Статус"), orderStatusFilter, new Label("Сортировка"), orderSort);
         Button refresh = new Button("Обновить список");
         refresh.setOnAction(e -> loadOrders(ordersList,details));
         if ("CLIENT".equals(currentUser.get("role"))) {
@@ -108,7 +125,7 @@ public class ArtManagerApp extends Application {
             Button gallery = new Button("Галерея");
             gallery.setOnAction(e -> showGallery(details));
             HBox actions = new HBox(10,refresh,create,gallery);
-            VBox left = new VBox(14,actions,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
+            VBox left = new VBox(14,actions,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
             root.setLeft(left); BorderPane.setMargin(left,new Insets(12,10,15,18)); root.setCenter(details);
@@ -120,7 +137,7 @@ public class ArtManagerApp extends Application {
             managePrices.setOnAction(e -> showPriceManager(details));
             Button gallery = new Button("Галерея");
             gallery.setOnAction(e -> showGallery(details));
-            VBox left = new VBox(14,refresh,managePrices,gallery,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
+            VBox left = new VBox(14,refresh,managePrices,gallery,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
             root.setLeft(left); BorderPane.setMargin(left,new Insets(12,10,15,18)); root.setCenter(details);
@@ -133,8 +150,37 @@ public class ArtManagerApp extends Application {
 
     private void loadOrders(ListView<Map<String,Object>> list, VBox details) {
         runAsync(() -> mapper.readValue(api.get("/api/orders"), new TypeReference<List<Map<String,Object>>>(){}),
-            result -> { list.getItems().setAll(result); if(result.isEmpty()) details.getChildren().setAll(new Label("Пока заказов нет.")); },
-            status);
+            result -> {
+                cachedOrders = new ArrayList<>(result);
+                applyOrderFilters(list);
+                if (result.isEmpty()) details.getChildren().setAll(new Label("Пока заказов нет."));
+            }, status);
+    }
+
+    private void applyOrderFilters(ListView<Map<String,Object>> list) {
+        if (orderSearch == null || orderStatusFilter == null || orderSort == null) return;
+        String query = orderSearch.getText() == null ? "" : orderSearch.getText().trim().toLowerCase(Locale.ROOT);
+        String selectedStatus = orderStatusFilter.getValue();
+        List<Map<String,Object>> filtered = new ArrayList<>();
+        for (Map<String,Object> order : cachedOrders) {
+            String id = String.valueOf(order.get("id"));
+            String title = String.valueOf(order.get("title")).toLowerCase(Locale.ROOT);
+            String client = String.valueOf(order.get("clientName")).toLowerCase(Locale.ROOT);
+            String orderStatus = String.valueOf(order.get("status"));
+            boolean matchesQuery = query.isEmpty() || id.contains(query) || title.contains(query) || client.contains(query);
+            boolean matchesStatus = selectedStatus == null || selectedStatus.equals("Все статусы")
+                || selectedStatus.equals(orderStatus);
+            if (matchesQuery && matchesStatus) filtered.add(order);
+        }
+        String sort = orderSort.getValue();
+        if ("Сначала старые".equals(sort)) {
+            filtered.sort(Comparator.comparingLong(o -> ((Number)o.get("id")).longValue()));
+        } else if ("По названию".equals(sort)) {
+            filtered.sort(Comparator.comparing(o -> String.valueOf(o.get("title")), String.CASE_INSENSITIVE_ORDER));
+        } else {
+            filtered.sort((a,b) -> Long.compare(((Number)b.get("id")).longValue(), ((Number)a.get("id")).longValue()));
+        }
+        list.getItems().setAll(filtered);
     }
 
     private void showCreateOrder(ListView<Map<String,Object>> list, VBox details) {
