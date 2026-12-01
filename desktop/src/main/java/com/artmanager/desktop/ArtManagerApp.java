@@ -146,8 +146,10 @@ public class ArtManagerApp extends Application {
             favoriteArtists.setOnAction(e -> showFavoriteArtists(details, ordersList));
             Button savedArtworks = new Button("♡ Сохранённые работы");
             savedArtworks.setOnAction(e -> showSavedArtworks(details));
+            Button history = new Button("История заказов");
+            history.setOnAction(e -> showOrderHistory(details));
             VBox actions = new VBox(8, new HBox(8,refresh,create), new HBox(8,gallery,artists),
-                new HBox(8,favoriteArtists,savedArtworks));
+                new HBox(8,favoriteArtists,savedArtworks), history);
             VBox left = new VBox(14,actions,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
@@ -740,6 +742,45 @@ public class ArtManagerApp extends Application {
         reload.run();
     }
 
+
+    private void showOrderHistory(VBox details) {
+        Label heading = new Label("История заказов");
+        heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
+        Label summary = new Label("Завершённые и отменённые заказы");
+        ListView<Map<String,Object>> items = new ListView<>();
+        items.setPrefHeight(390);
+        items.setCellFactory(v -> new ListCell<>() {
+            @Override protected void updateItem(Map<String,Object> item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) setText(null);
+                else setText("#" + item.get("id") + " · " + item.get("title") +
+                    "\\nХудожник: " + Objects.toString(item.get("artistName"), "Не назначен") +
+                    " · " + item.get("status") + "\\nСоздан: " + item.get("createdAt"));
+            }
+        });
+        Label feedback = new Label();
+        Button refresh = new Button("Обновить историю");
+        Button open = new Button("Открыть заказ");
+        Runnable reload = () -> runAsync(
+            () -> mapper.readValue(api.get("/api/orders"), new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> {
+                cachedOrders = new ArrayList<>(rows);
+                List<Map<String,Object>> closed = rows.stream()
+                    .filter(o -> "COMPLETED".equals(String.valueOf(o.get("status"))) ||
+                        "CANCELLED".equals(String.valueOf(o.get("status")))).toList();
+                items.getItems().setAll(closed);
+                feedback.setText(closed.isEmpty() ? "Завершённых или отменённых заказов пока нет." :
+                    "В истории заказов: " + closed.size());
+            }, feedback);
+        refresh.setOnAction(e -> reload.run());
+        open.setOnAction(e -> {
+            Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
+            if (selected == null) { feedback.setText("Выберите заказ из истории."); return; }
+            showOrder(selected, details);
+        });
+        details.getChildren().setAll(heading, summary, items, new HBox(8,refresh,open), feedback);
+        reload.run();
+    }
 
     private void showFavoriteArtists(VBox details, ListView<Map<String,Object>> ordersList) {
         Label heading = new Label("Избранные художники");
