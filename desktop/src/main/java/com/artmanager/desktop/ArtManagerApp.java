@@ -771,6 +771,55 @@ public class ArtManagerApp extends Application {
         Button refresh = new Button("Обновить галерею");
         Button open = new Button("Открыть работу");
         Button remove = new Button("Удалить мою работу");
+        Button toggleVisibility = new Button("Скрыть / показать");
+        Button toggleFeatured = new Button("☆ В избранное");
+        Button moveUp = new Button("↑ Выше");
+        Button moveDown = new Button("↓ Ниже");
+        CheckBox visibility = new CheckBox("Показывать в публичном портфолио");
+        CheckBox featured = new CheckBox("Отметить как избранную работу");
+        TextField displayOrder = field("Порядок (0 — сначала)");
+        displayOrder.setText("0");
+        Runnable applyPresentation = () -> {
+            Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
+            if (selected == null) { feedback.setText("Сначала выберите свою работу."); return; }
+            try {
+                int order = Integer.parseInt(displayOrder.getText().trim());
+                Map<String,Object> request = new LinkedHashMap<>();
+                request.put("publicVisible", visibility.isSelected());
+                request.put("featured", featured.isSelected());
+                request.put("displayOrder", order);
+                Long id = ((Number) selected.get("id")).longValue();
+                runAsync(() -> api.patch("/api/gallery/" + id + "/presentation", request),
+                    result -> { feedback.setText("Настройки портфолио сохранены."); reload.run(); }, feedback);
+            } catch (NumberFormatException ex) { feedback.setText("Порядок должен быть целым числом."); }
+        };
+        items.getSelectionModel().selectedItemProperty().addListener((o,old,selected) -> {
+            if (selected == null || !artist) return;
+            visibility.setSelected(!Boolean.FALSE.equals(selected.get("publicVisible")));
+            featured.setSelected(Boolean.TRUE.equals(selected.get("featured")));
+            displayOrder.setText(String.valueOf(selected.getOrDefault("displayOrder", 0)));
+        });
+        toggleVisibility.setOnAction(e -> {
+            Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
+            if (selected == null) { feedback.setText("Сначала выберите работу."); return; }
+            visibility.setSelected(!Boolean.FALSE.equals(selected.get("publicVisible")));
+            visibility.setSelected(!visibility.isSelected());
+            applyPresentation.run();
+        });
+        toggleFeatured.setOnAction(e -> {
+            Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
+            if (selected == null) { feedback.setText("Сначала выберите работу."); return; }
+            featured.setSelected(!Boolean.TRUE.equals(selected.get("featured")));
+            applyPresentation.run();
+        });
+        moveUp.setOnAction(e -> {
+            try { displayOrder.setText(String.valueOf(Math.max(0, Integer.parseInt(displayOrder.getText()) - 1))); applyPresentation.run(); }
+            catch (NumberFormatException ex) { feedback.setText("Порядок должен быть целым числом."); }
+        });
+        moveDown.setOnAction(e -> {
+            try { displayOrder.setText(String.valueOf(Integer.parseInt(displayOrder.getText()) + 1)); applyPresentation.run(); }
+            catch (NumberFormatException ex) { feedback.setText("Порядок должен быть целым числом."); }
+        });
         TextField title = field("Название работы");
         TextArea description = new TextArea();
         description.setPromptText("Короткое описание (необязательно)");
@@ -813,7 +862,9 @@ public class ArtManagerApp extends Application {
             });
         }
         VBox content = new VBox(10, heading, items, new HBox(8, refresh, open));
-        if (artist) content.getChildren().addAll(new Label("Добавить работу в портфолио"), title, description, publish, remove);
+        if (artist) content.getChildren().addAll(new Label("Добавить работу в портфолио"), title, description, publish,
+            new Separator(), new Label("Настройки выбранной работы"), visibility, featured, displayOrder,
+            new HBox(8, toggleVisibility, toggleFeatured), new HBox(8, moveUp, moveDown), remove);
         content.getChildren().add(feedback);
         details.getChildren().setAll(content);
         reload.run();

@@ -35,17 +35,28 @@ public class GalleryController {
     }
 
     public record ArtworkResponse(Long id, String title, String description, String filename,
+            String contentType, long sizeBytes, String artistName, Instant createdAt,
+            boolean publicVisible, boolean featured, int displayOrder) {
+    }
+    public record PresentationRequest(boolean publicVisible, boolean featured, int displayOrder) {
+    }
+    public record ArtworkResponseLegacy(Long id, String title, String description, String filename,
             String contentType, long sizeBytes, String artistName, Instant createdAt) {
         static ArtworkResponse from(GalleryArtwork a) {
             return new ArtworkResponse(a.getId(), a.getTitle(), a.getDescription(), a.getOriginalFilename(),
-                a.getContentType(), a.getSizeBytes(), a.getArtist().getDisplayName(), a.getCreatedAt());
+                a.getContentType(), a.getSizeBytes(), a.getArtist().getDisplayName(), a.getCreatedAt(),
+                a.isPublicVisible(), a.isFeatured(), a.getDisplayOrder());
         }
     }
 
     @GetMapping
     public List<ArtworkResponse> list(Authentication auth) {
         currentUser(auth);
-        return artworks.findAllByOrderByCreatedAtDesc().stream().map(ArtworkResponse::from).toList();
+        AppUser viewer = currentUser(auth);
+        List<GalleryArtwork> rows = viewer.getRole() == UserRole.ARTIST
+            ? artworks.findAllByArtist_IdOrderByCreatedAtDesc(viewer.getId())
+            : artworks.findAllByOrderByCreatedAtDesc().stream().filter(GalleryArtwork::isPublicVisible).toList();
+        return rows.stream().map(ArtworkResponse::from).toList();
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -91,8 +102,11 @@ public class GalleryController {
     @GetMapping("/{id}/file")
     public ResponseEntity<Resource> file(@PathVariable Long id, Authentication auth) throws IOException {
         currentUser(auth);
+        AppUser viewer = currentUser(auth);
         GalleryArtwork artwork = artworks.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!artwork.isPublicVisible() && !artwork.getArtist().getId().equals(viewer.getId()))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         Path path = storage.resolve(artwork.getStoredFilename()).normalize();
         if (!path.startsWith(storage)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         Resource resource = new UrlResource(path.toUri());
@@ -101,6 +115,19 @@ public class GalleryController {
             .header(HttpHeaders.CONTENT_DISPOSITION,
                 ContentDisposition.inline().filename(artwork.getOriginalFilename()).build().toString())
             .body(resource);
+    }
+
+    @PatchMapping("/{id}/presentation")
+    public ArtworkResponse updatePresentation(@PathVariable Long id, @RequestBody PresentationRequest request,
+            Authentication auth) {
+        AppUser artist = currentUser(auth);
+        if (artist.getRole() != UserRole.ARTIST) throw new AccessDeniedException("Only artists can edit portfolio presentation.");
+        if (request.displayOrder() < 0 || request.displayOrder() > 10000)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Display order must be between 0 and 10000.");
+        GalleryArtwork artwork = artworks.findByIdAndArtist_Id(id, artist.getId())
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        artwork.updatePresentation(request.publicVisible(), request.featured(), request.displayOrder());
+        return ArtworkResponse.from(artworks.save(artwork));
     }
 
     @DeleteMapping("/{id}")

@@ -24,6 +24,12 @@ public class GalleryArtwork {
     private String contentType;
     @Column(nullable = false)
     private long sizeBytes;
+    @Column(nullable = false)
+    private boolean publicVisible = true;
+    @Column(nullable = false)
+    private boolean featured = false;
+    @Column(nullable = false)
+    private int displayOrder = 0;
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -44,4 +50,12 @@ public class GalleryArtwork {
     public String getContentType() { return contentType; }
     public long getSizeBytes() { return sizeBytes; }
     public Instant getCreatedAt() { return createdAt; }
+    public boolean isPublicVisible() { return publicVisible; }
+    public boolean isFeatured() { return featured; }
+    public int getDisplayOrder() { return displayOrder; }
+    public void updatePresentation(boolean publicVisible, boolean featured, int displayOrder) {
+        this.publicVisible = publicVisible;
+        this.featured = featured;
+        this.displayOrder = displayOrder;
+    }
 }

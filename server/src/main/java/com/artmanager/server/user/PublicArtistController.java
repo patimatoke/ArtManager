@@ -32,7 +32,7 @@ public class PublicArtistController {
     }
     public record ArtistCard(Long id, String displayName, String bio, boolean avatarAvailable, double averageRating, long reviewCount) {}
     public record ArtistArtwork(Long id, String title, String description, String filename,
-            String contentType, java.time.Instant createdAt) {}
+            String contentType, java.time.Instant createdAt, boolean featured, int displayOrder) {}
     public record ArtistProfile(Long id, String displayName, String bio, String contactInfo,
             boolean avatarAvailable, List<ArtistArtwork> gallery, double averageRating, long reviewCount) {}
     public record ArtistReviewView(Long id, String clientName, String orderTitle, Integer rating,
@@ -52,9 +52,9 @@ public class PublicArtistController {
     @GetMapping("/{id}")
     public ArtistProfile profile(@PathVariable Long id) {
         AppUser a = artist(id);
-        List<ArtistArtwork> gallery = artworks.findAllByArtist_IdOrderByCreatedAtDesc(id).stream()
+        List<ArtistArtwork> gallery = artworks.findAllByArtist_IdAndPublicVisibleTrueOrderByFeaturedDescDisplayOrderAscCreatedAtDesc(id).stream()
             .map(w -> new ArtistArtwork(w.getId(), w.getTitle(), w.getDescription(),
-                w.getOriginalFilename(), w.getContentType(), w.getCreatedAt())).toList();
+                w.getOriginalFilename(), w.getContentType(), w.getCreatedAt(), w.isFeatured(), w.getDisplayOrder())).toList();
         List<ArtistReview> rows = reviews.findAllByArtist_IdOrderByCreatedAtDesc(id);
         double average = rows.isEmpty() ? 0.0 : rows.stream()
             .mapToInt(ArtistReview::getRating).average().orElse(0.0);
@@ -87,6 +87,7 @@ public class PublicArtistController {
         artist(id);
         GalleryArtwork w = artworks.findByIdAndArtist_Id(artworkId, id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!w.isPublicVisible()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         Path path = uploadStorage.resolve(w.getStoredFilename()).normalize();
         if (!path.startsWith(uploadStorage)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         Resource resource = new UrlResource(path.toUri());
