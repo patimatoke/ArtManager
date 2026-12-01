@@ -7,6 +7,8 @@ import com.artmanager.server.notification.NotificationService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.math.BigDecimal;
@@ -35,16 +37,17 @@ public class OrderController {
         @NotNull OrderType orderType, @NotNull BackgroundType backgroundType,
         @NotBlank @Size(max = 4000) String description, @Size(max = 2000) String characterDetails, @NotNull Long artistId, Long priceItemId) {}
     public record UpdateStatusRequest(@NotNull OrderStatus status) {}
+    public record UpdatePlanningRequest(java.time.LocalDate dueDate, @NotNull @Min(1) @Max(5) Integer priority) {}
     public record OrderResponse(Long id, Long clientId, String clientName, String title,
         OrderType orderType, BackgroundType backgroundType, String description,
         String characterDetails, OrderStatus status, BigDecimal agreedPrice, String priceTitle, Long artistId, String artistName,
-        Instant createdAt, Instant updatedAt) {
+        Instant createdAt, Instant updatedAt, java.time.LocalDate dueDate, Integer priority) {
         static OrderResponse from(CommissionOrder o) {
             return new OrderResponse(o.getId(), o.getClient().getId(), o.getClient().getDisplayName(),
                 o.getTitle(), o.getOrderType(), o.getBackgroundType(), o.getDescription(),
                 o.getCharacterDetails(), o.getStatus(), o.getAgreedPrice(), o.getPriceTitle(),
                 o.getArtist() == null ? null : o.getArtist().getId(),
-                o.getArtist() == null ? "Не назначен" : o.getArtist().getDisplayName(), o.getCreatedAt(), o.getUpdatedAt());
+                o.getArtist() == null ? "Не назначен" : o.getArtist().getDisplayName(), o.getCreatedAt(), o.getUpdatedAt(), o.getDueDate(), o.getPriority());
         }
     }
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
@@ -102,6 +105,20 @@ public class OrderController {
         history.save(new OrderStatusHistory(saved, user, previous, request.status()));
         notifications.notifyStatusChanged(saved, request.status());
         return OrderResponse.from(saved);
+    }
+    @PatchMapping("/{id}/planning")
+    public OrderResponse updatePlanning(@PathVariable Long id, @Valid @RequestBody UpdatePlanningRequest request,
+                                        Authentication auth) {
+        AppUser user = currentUser(auth);
+        if (user.getRole() != UserRole.ARTIST) throw new AccessDeniedException("Only artists can manage the work queue.");
+        CommissionOrder order = findOrder(id);
+        if (order.getArtist() == null || !order.getArtist().getId().equals(user.getId()))
+            throw new AccessDeniedException("This order is assigned to another artist.");
+        if (order.getStatus() == OrderStatus.COMPLETED || order.getStatus() == OrderStatus.CANCELLED)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A closed order cannot be planned.");
+        order.setDueDate(request.dueDate());
+        order.setPriority(request.priority());
+        return OrderResponse.from(orders.save(order));
     }
     private AppUser currentUser(Authentication auth) {
         return users.findByEmailIgnoreCase(auth.getName())

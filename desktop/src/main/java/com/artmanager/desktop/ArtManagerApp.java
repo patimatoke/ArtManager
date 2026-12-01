@@ -120,7 +120,7 @@ public class ArtManagerApp extends Application {
             "WAITING_FOR_CLIENT", "COMPLETED", "CANCELLED");
         orderStatusFilter.setValue("Все статусы");
         orderSort = new ComboBox<>();
-        orderSort.getItems().addAll("Сначала новые", "Сначала старые", "По названию");
+        orderSort.getItems().addAll("Сначала новые", "Сначала старые", "По названию", "Ближайший срок", "Высокий приоритет");
         orderSort.setValue("Сначала новые");
         orderSearch.textProperty().addListener((o,old,value) -> applyOrderFilters(ordersList));
         orderStatusFilter.setOnAction(e -> applyOrderFilters(ordersList));
@@ -189,6 +189,10 @@ public class ArtManagerApp extends Application {
             filtered.sort(Comparator.comparingLong(o -> ((Number)o.get("id")).longValue()));
         } else if ("По названию".equals(sort)) {
             filtered.sort(Comparator.comparing(o -> String.valueOf(o.get("title")), String.CASE_INSENSITIVE_ORDER));
+        } else if ("Ближайший срок".equals(sort)) {
+            filtered.sort(Comparator.comparing(o -> o.get("dueDate") == null ? "9999-12-31" : String.valueOf(o.get("dueDate"))));
+        } else if ("Высокий приоритет".equals(sort)) {
+            filtered.sort(Comparator.comparingInt(o -> -((Number)o.getOrDefault("priority",3)).intValue()));
         } else {
             filtered.sort((a,b) -> Long.compare(((Number)b.get("id")).longValue(), ((Number)a.get("id")).longValue()));
         }
@@ -235,7 +239,7 @@ public class ArtManagerApp extends Application {
         Label title=new Label("#"+selectedOrderId+" · "+order.get("title"));
         title.setStyle("-fx-font-size:21px;-fx-font-weight:bold;");
         Label data=new Label("Клиент: "+order.get("clientName")+"\nТип: "+order.get("orderType")+
-            "\nФон: "+order.get("backgroundType")+"\nСтоимость: "+(order.get("agreedPrice")==null?"не указана":order.get("agreedPrice")+" ₽")+"\nСтатус: "+order.get("status")+
+            "\nФон: "+order.get("backgroundType")+"\nСтоимость: "+(order.get("agreedPrice")==null?"не указана":order.get("agreedPrice")+" ₽")+"\nСтатус: "+order.get("status")+"\nПриоритет: "+order.getOrDefault("priority",3)+"/5\nСрок: "+(order.get("dueDate")==null?"не установлен":order.get("dueDate"))+
             "\nОписание: "+order.get("description")+"\nПерсонаж: "+order.get("characterDetails"));
         data.setWrapText(true);
         VBox messagesBox=new VBox(6); ScrollPane messageScroll=new ScrollPane(messagesBox);
@@ -269,7 +273,30 @@ public class ArtManagerApp extends Application {
             Button update=new Button("Изменить статус");
             update.setOnAction(e -> runAsync(() -> api.patch("/api/orders/"+selectedOrderId+"/status",
                 Map.of("status",newStatus.getValue())),r->{status.setText("Статус обновлён."); refreshNotificationCount(notificationsButton);},status));
-            controls.getChildren().addAll(newStatus,update);
+            DatePicker dueDate = new DatePicker();
+            dueDate.setPromptText("Планируемая дата сдачи");
+            if (order.get("dueDate") != null) dueDate.setValue(java.time.LocalDate.parse(String.valueOf(order.get("dueDate"))));
+            ComboBox<Integer> priority = new ComboBox<>();
+            priority.getItems().addAll(1,2,3,4,5);
+            priority.setValue(order.get("priority") == null ? 3 : ((Number)order.get("priority")).intValue());
+            Button savePlanning = new Button("Сохранить план");
+            savePlanning.setOnAction(ev -> runAsync(() -> {
+                Map<String,Object> planning = new LinkedHashMap<>();
+                planning.put("dueDate", dueDate.getValue() == null ? null : dueDate.getValue().toString());
+                planning.put("priority", priority.getValue());
+                return api.patch("/api/orders/"+selectedOrderId+"/planning", planning);
+            }, saved -> {
+                selectedOrder = saved;
+                status.setText("Срок и приоритет сохранены.");
+                data.setText("Клиент: "+saved.get("clientName")+"\nТип: "+saved.get("orderType")+
+                    "\nФон: "+saved.get("backgroundType")+"\nСтоимость: "+(saved.get("agreedPrice")==null?"не указана":saved.get("agreedPrice")+" ₽")+
+                    "\nСтатус: "+saved.get("status")+"\nПриоритет: "+saved.getOrDefault("priority",3)+"/5"+
+                    "\nСрок: "+(saved.get("dueDate")==null?"не установлен":saved.get("dueDate"))+
+                    "\nОписание: "+saved.get("description")+"\nПерсонаж: "+saved.get("characterDetails"));
+                cachedOrders.replaceAll(o -> ((Number)o.get("id")).longValue()==selectedOrderId ? saved : o);
+            }, status));
+            controls.getChildren().addAll(newStatus,update,new Label("Планирование"),new Label("Срок выполнения"),dueDate,
+                new Label("Приоритет (1 — обычный, 5 — самый высокий)"),priority,savePlanning);
         }
         details.getChildren().setAll(title,data,new Label("Переписка"),messageScroll,messageType,messageText,send,
             attach,refreshRefs,refsBox,history,historyBox,controls,status);
