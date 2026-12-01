@@ -937,6 +937,15 @@ public class ArtManagerApp extends Application {
         PasswordField repeatPassword = new PasswordField();
         repeatPassword.setPromptText("Повторите новый пароль");
         Button changePassword = new Button("Изменить пароль");
+        TextField specialization = field("Специализация: портреты, фэнтези, персонажи...");
+        TextField tagline = field("Короткая фраза в шапке профиля");
+        ComboBox<String> accent = new ComboBox<>();
+        accent.getItems().addAll("#482b36", "#35212a", "#3b3038", "#40343c", "#51404a", "#5a4650");
+        accent.setValue("#482b36");
+        Button saveBranding = new Button("Сохранить оформление");
+        Button uploadCover = new Button("Загрузить обложку");
+        Button removeCover = new Button("Удалить обложку");
+        Label coverState = new Label("Обложка не загружена");
 
         Runnable loadAvatar = () -> runAsync(() -> api.getBytes("/api/users/me/avatar"),
             bytes -> {
@@ -954,6 +963,10 @@ public class ArtManagerApp extends Application {
             role.setText("Роль: " + ("ARTIST".equals(profile.get("role")) ? "Художник" : "Клиент"));
             bio.setText(Objects.toString(profile.get("bio"), ""));
             contactInfo.setText(Objects.toString(profile.get("contactInfo"), ""));
+            specialization.setText(Objects.toString(profile.get("specialization"), ""));
+            tagline.setText(Objects.toString(profile.get("tagline"), ""));
+            accent.setValue(Objects.toString(profile.get("accentColor"), "#482b36"));
+            coverState.setText(Boolean.TRUE.equals(profile.get("coverAvailable")) ? "Обложка загружена" : "Обложка не загружена");
             avatarFallback.setText(initials(Objects.toString(profile.get("displayName"), "ArtManager")));
             if (Boolean.TRUE.equals(profile.get("avatarAvailable"))) loadAvatar.run();
         }, feedback);
@@ -1020,15 +1033,40 @@ public class ArtManagerApp extends Application {
                 }, feedback);
         });
 
+        saveBranding.setOnAction(e -> {
+            Map<String,Object> request = new LinkedHashMap<>();
+            request.put("specialization", specialization.getText().trim());
+            request.put("tagline", tagline.getText().trim());
+            request.put("accentColor", accent.getValue());
+            runAsync(() -> api.patch("/api/users/me/artist-branding", request),
+                updated -> feedback.setText("Оформление профиля сохранено."), feedback);
+        });
+        uploadCover.setOnAction(e -> {
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Выберите обложку профиля");
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Изображения", "*.jpg", "*.jpeg", "*.png", "*.webp"));
+            File file = chooser.showOpenDialog(stage);
+            if (file == null) return;
+            runAsync(() -> { api.upload("/api/users/me/cover", file.toPath()); return true; },
+                result -> { coverState.setText("Обложка загружена"); feedback.setText("Обложка профиля обновлена."); }, feedback);
+        });
+        removeCover.setOnAction(e -> runAsync(() -> { api.delete("/api/users/me/cover"); return true; },
+            result -> { coverState.setText("Обложка не загружена"); feedback.setText("Обложка удалена."); }, feedback));
+
         VBox avatarActions = new VBox(7, uploadAvatar, removeAvatar);
         HBox avatarHeader = new HBox(18, avatarBox, avatarActions);
         avatarHeader.setAlignment(Pos.CENTER_LEFT);
         VBox account = new VBox(8, new Label("Данные аккаунта"), displayName, email, role);
         VBox publicProfile = new VBox(8, new Label("О себе и контакты"), bio, contactInfo, saveProfile);
+        VBox branding = new VBox(8, new Label("Дизайнерское оформление художника"),
+            specialization, tagline, new Label("Акцентный цвет"), accent, saveBranding,
+            new Label("Обложка профиля"), coverState, new HBox(8, uploadCover, removeCover));
+        branding.setVisible("ARTIST".equals(currentUser.get("role")));
+        branding.setManaged("ARTIST".equals(currentUser.get("role")));
         VBox security = new VBox(8, new Label("Безопасность"), currentPassword, newPassword,
             repeatPassword, changePassword);
         details.getChildren().setAll(heading, avatarHeader, account, new Separator(),
-            publicProfile, new Separator(), security, feedback);
+            publicProfile, branding, new Separator(), security, feedback);
     }
 
     private String initials(String name) {

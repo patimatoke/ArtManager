@@ -23,18 +23,21 @@ public class PublicArtistController {
     private final ArtistReviewRepository reviews;
     private final Path uploadStorage;
     private final Path avatarStorage;
+    private final Path coverStorage;
 
     public PublicArtistController(UserRepository users, GalleryArtworkRepository artworks, ArtistReviewRepository reviews,
             @Value("${app.upload.dir:./artmanager-uploads}") String uploadDir) {
         this.users = users; this.artworks = artworks; this.reviews = reviews;
         this.uploadStorage = Paths.get(uploadDir).toAbsolutePath().normalize();
         this.avatarStorage = uploadStorage.resolve("avatars").normalize();
+        this.coverStorage = uploadStorage.resolve("covers").normalize();
     }
-    public record ArtistCard(Long id, String displayName, String bio, boolean avatarAvailable, double averageRating, long reviewCount) {}
+    public record ArtistCard(Long id, String displayName, String bio, boolean avatarAvailable, double averageRating, long reviewCount, String specialization, String tagline, String accentColor) {}
     public record ArtistArtwork(Long id, String title, String description, String filename,
             String contentType, java.time.Instant createdAt, boolean featured, int displayOrder) {}
     public record ArtistProfile(Long id, String displayName, String bio, String contactInfo,
-            boolean avatarAvailable, List<ArtistArtwork> gallery, double averageRating, long reviewCount) {}
+            boolean avatarAvailable, List<ArtistArtwork> gallery, double averageRating, long reviewCount,
+            String specialization, String tagline, String accentColor, boolean coverAvailable) {}
     public record ArtistReviewView(Long id, String clientName, String orderTitle, Integer rating,
             String comment, java.time.Instant createdAt) {}
 
@@ -46,7 +49,7 @@ public class PublicArtistController {
                 double average = rows.isEmpty() ? 0.0 : rows.stream()
                     .mapToInt(ArtistReview::getRating).average().orElse(0.0);
                 return new ArtistCard(a.getId(), a.getDisplayName(), a.getBio(),
-                    a.getAvatarStoredFilename() != null, average, rows.size());
+                    a.getAvatarStoredFilename() != null, average, rows.size(), a.getSpecialization(), a.getTagline(), a.getAccentColor());
             }).toList();
     }
     @GetMapping("/{id}")
@@ -59,7 +62,7 @@ public class PublicArtistController {
         double average = rows.isEmpty() ? 0.0 : rows.stream()
             .mapToInt(ArtistReview::getRating).average().orElse(0.0);
         return new ArtistProfile(a.getId(), a.getDisplayName(), a.getBio(), a.getContactInfo(),
-            a.getAvatarStoredFilename() != null, gallery, average, rows.size());
+            a.getAvatarStoredFilename() != null, gallery, average, rows.size(), a.getSpecialization(), a.getTagline(), a.getAccentColor(), a.getCoverStoredFilename() != null);
     }
 
     @GetMapping("/{id}/reviews")
@@ -81,6 +84,19 @@ public class PublicArtistController {
         return ResponseEntity.ok().contentType(MediaType.parseMediaType(a.getAvatarContentType()))
             .cacheControl(CacheControl.noStore()).body(resource);
     }
+
+    @GetMapping("/{id}/cover")
+    public ResponseEntity<Resource> cover(@PathVariable Long id) throws IOException {
+        AppUser a = artist(id);
+        if (a.getCoverStoredFilename() == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        Path path = coverStorage.resolve(a.getCoverStoredFilename()).normalize();
+        if (!path.startsWith(coverStorage)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        Resource resource = new UrlResource(path.toUri());
+        if (!resource.exists() || !resource.isReadable()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(a.getCoverContentType()))
+            .cacheControl(CacheControl.noStore()).body(resource);
+    }
+
     @GetMapping("/{id}/gallery/{artworkId}/file")
     public ResponseEntity<Resource> artworkFile(@PathVariable Long id, @PathVariable Long artworkId)
             throws IOException {

@@ -30,6 +30,8 @@ public class GalleryArtwork {
     private boolean featured = false;
     @Column(nullable = false, columnDefinition = "integer default 0")
     private int displayOrder = 0;
+    @Column(length = 40)
+    private String category;
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -53,6 +55,8 @@ public class GalleryArtwork {
     public boolean isPublicVisible() { return publicVisible; }
     public boolean isFeatured() { return featured; }
     public int getDisplayOrder() { return displayOrder; }
+    public String getCategory() { return category; }
+    public void setCategory(String category) { this.category = category; }
     public void updatePresentation(boolean publicVisible, boolean featured, int displayOrder) {
         this.publicVisible = publicVisible;
         this.featured = featured;

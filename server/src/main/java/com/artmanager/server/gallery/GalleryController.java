@@ -36,14 +36,14 @@ public class GalleryController {
 
     public record ArtworkResponse(Long id, String title, String description, String filename,
             String contentType, long sizeBytes, String artistName, Instant createdAt,
-            boolean publicVisible, boolean featured, int displayOrder) {
+            boolean publicVisible, boolean featured, int displayOrder, String category) {
         static ArtworkResponse from(GalleryArtwork a) {
             return new ArtworkResponse(a.getId(), a.getTitle(), a.getDescription(), a.getOriginalFilename(),
                 a.getContentType(), a.getSizeBytes(), a.getArtist().getDisplayName(), a.getCreatedAt(),
-                a.isPublicVisible(), a.isFeatured(), a.getDisplayOrder());
+                a.isPublicVisible(), a.isFeatured(), a.getDisplayOrder(), a.getCategory());
         }
     }
-    public record PresentationRequest(boolean publicVisible, boolean featured, int displayOrder) {
+    public record PresentationRequest(boolean publicVisible, boolean featured, int displayOrder, String category) {
     }
 
     @GetMapping
@@ -60,7 +60,7 @@ public class GalleryController {
     public ArtworkResponse upload(@RequestParam("file") MultipartFile file,
             @RequestParam("title") String title,
             @RequestParam(value = "description", required = false) String description,
-            Authentication auth) throws IOException {
+            @RequestParam(value = "category", required = false) String category, Authentication auth) throws IOException {
         AppUser artist = currentUser(auth);
         if (artist.getRole() != UserRole.ARTIST) throw new AccessDeniedException("Only artists can publish gallery artworks.");
         if (title == null || title.isBlank() || title.trim().length() > 120)
@@ -87,8 +87,10 @@ public class GalleryController {
             String cleanDescription = description == null || description.isBlank() ? null : description.trim();
             if (cleanDescription != null && cleanDescription.length() > 1000)
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Description is too long.");
-            return ArtworkResponse.from(artworks.save(new GalleryArtwork(artist, title.trim(),
-                cleanDescription, original, stored, contentType.toLowerCase(), file.getSize())));
+            GalleryArtwork artwork = new GalleryArtwork(artist, title.trim(),
+                cleanDescription, original, stored, contentType.toLowerCase(), file.getSize());
+            artwork.setCategory(cleanCategory(category));
+            return ArtworkResponse.from(artworks.save(artwork));
         } catch (RuntimeException ex) {
             Files.deleteIfExists(destination);
             throw ex;
@@ -123,6 +125,7 @@ public class GalleryController {
         GalleryArtwork artwork = artworks.findByIdAndArtist_Id(id, artist.getId())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         artwork.updatePresentation(request.publicVisible(), request.featured(), request.displayOrder());
+        artwork.setCategory(cleanCategory(request.category()));
         return ArtworkResponse.from(artworks.save(artwork));
     }
 
@@ -136,6 +139,14 @@ public class GalleryController {
         Path path = storage.resolve(artwork.getStoredFilename()).normalize();
         artworks.delete(artwork);
         if (path.startsWith(storage)) Files.deleteIfExists(path);
+    }
+
+    private String cleanCategory(String category) {
+        if (category == null || category.isBlank()) return null;
+        String value = category.trim();
+        if (!Set.of("Персонажи", "Портреты", "Фэнтези", "Чиби", "Фоны", "Другое").contains(value))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported portfolio category.");
+        return value;
     }
 
     private AppUser currentUser(Authentication auth) {

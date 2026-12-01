@@ -26,16 +26,21 @@ public class CurrentUserController {
     private final UserRepository users;
     private final PasswordEncoder passwordEncoder;
     private final Path avatarStorage;
+    private final Path coverStorage;
 
     public CurrentUserController(UserRepository users, PasswordEncoder passwordEncoder,
             @Value("${app.upload.dir:./artmanager-uploads}") String uploadDir) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.avatarStorage = Paths.get(uploadDir).toAbsolutePath().normalize().resolve("avatars");
+        this.coverStorage = Paths.get(uploadDir).toAbsolutePath().normalize().resolve("covers");
     }
 
     public record ProfileResponse(Long id, String displayName, String email, UserRole role,
-            String bio, String contactInfo, boolean avatarAvailable) {}
+            String bio, String contactInfo, boolean avatarAvailable, String specialization,
+            String tagline, String accentColor, boolean coverAvailable) {}
+    public record ArtistBrandingRequest(@Size(max = 120) String specialization,
+            @Size(max = 180) String tagline, @NotBlank String accentColor) {}
     public record UpdateProfileRequest(
         @NotBlank @Size(max = 80) String displayName,
         @Size(max = 1000) String bio,
@@ -59,6 +64,83 @@ public class CurrentUserController {
         user.setBio(cleanOptional(request.bio()));
         user.setContactInfo(cleanOptional(request.contactInfo()));
         return response(users.save(user));
+    }
+
+
+    @PatchMapping("/me/artist-branding")
+    public ProfileResponse updateArtistBranding(Authentication authentication,
+            @Valid @RequestBody ArtistBrandingRequest request) {
+        AppUser user = currentUser(authentication);
+        if (user.getRole() != UserRole.ARTIST) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        String color = request.accentColor() == null ? "" : request.accentColor().trim().toLowerCase();
+        if (!Set.of("#482b36", "#35212a", "#3b3038", "#40343c", "#51404a", "#5a4650").contains(color))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose an available muted accent color.");
+        user.setSpecialization(cleanOptional(request.specialization()));
+        user.setTagline(cleanOptional(request.tagline()));
+        user.setAccentColor(color);
+        return response(users.save(user));
+    }
+
+    @PostMapping(value = "/me/cover", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ProfileResponse uploadCover(@RequestParam("file") MultipartFile file, Authentication authentication)
+            throws IOException {
+        AppUser user = currentUser(authentication);
+        if (user.getRole() != UserRole.ARTIST) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (file.isEmpty() || file.getSize() > 8L * 1024 * 1024)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cover must be between 1 byte and 8 MB.");
+        String type = file.getContentType();
+        if (type == null || !ALLOWED_AVATAR_TYPES.contains(type.toLowerCase()))
+            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Only JPEG, PNG and WebP covers are allowed.");
+        String extension = switch (type.toLowerCase()) {
+            case "image/jpeg" -> ".jpg";
+            case "image/png" -> ".png";
+            default -> ".webp";
+        };
+        Files.createDirectories(coverStorage);
+        String stored = UUID.randomUUID() + extension;
+        Path destination = coverStorage.resolve(stored).normalize();
+        if (!destination.startsWith(coverStorage)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        file.transferTo(destination);
+        String previous = user.getCoverStoredFilename();
+        try {
+            user.setCoverStoredFilename(stored);
+            user.setCoverContentType(type.toLowerCase());
+            users.save(user);
+        } catch (RuntimeException ex) {
+            Files.deleteIfExists(destination);
+            throw ex;
+        }
+        deleteCoverFile(previous);
+        return response(user);
+    }
+
+    @GetMapping("/me/cover")
+    public ResponseEntity<Resource> cover(Authentication authentication) throws IOException {
+        AppUser user = currentUser(authentication);
+        if (user.getCoverStoredFilename() == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        Path path = coverStorage.resolve(user.getCoverStoredFilename()).normalize();
+        if (!path.startsWith(coverStorage)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        Resource resource = new UrlResource(path.toUri());
+        if (!resource.exists() || !resource.isReadable()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(user.getCoverContentType()))
+            .cacheControl(CacheControl.noStore()).body(resource);
+    }
+
+    @DeleteMapping("/me/cover")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteCover(Authentication authentication) throws IOException {
+        AppUser user = currentUser(authentication);
+        String previous = user.getCoverStoredFilename();
+        user.setCoverStoredFilename(null);
+        user.setCoverContentType(null);
+        users.save(user);
+        deleteCoverFile(previous);
+    }
+
+    private void deleteCoverFile(String filename) throws IOException {
+        if (filename == null) return;
+        Path path = coverStorage.resolve(filename).normalize();
+        if (path.startsWith(coverStorage)) Files.deleteIfExists(path);
     }
 
     @PatchMapping("/me/password")
@@ -150,6 +232,7 @@ public class CurrentUserController {
 
     private ProfileResponse response(AppUser user) {
         return new ProfileResponse(user.getId(), user.getDisplayName(), user.getEmail(), user.getRole(),
-            user.getBio(), user.getContactInfo(), user.getAvatarStoredFilename() != null);
+            user.getBio(), user.getContactInfo(), user.getAvatarStoredFilename() != null,
+            user.getSpecialization(), user.getTagline(), user.getAccentColor(), user.getCoverStoredFilename() != null);
     }
 }
