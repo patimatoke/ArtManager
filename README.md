@@ -152,3 +152,19 @@ Example health response:
   "timestamp": "2026-12-02T00:00:00Z"
 }
 ```
+
+
+## Android app (Java)
+
+The native Android client lives in `android/` and uses the same REST API and accounts
+as the Windows desktop application. Open `android/` in Android Studio or build with
+`gradle -p android assembleDebug`.
+
+The emulator defaults to `http://10.0.2.2:8080`. On a physical phone, enter the
+computer's LAN address while both devices share Wi-Fi, or enter the deployed HTTPS API
+address. The server address is editable on the sign-in screen and saved on-device.
+Debug builds allow local HTTP for development; release builds require HTTPS.
+
+The first Android version includes login, registration (client or artist), API health
+check, and profile loading via the existing `/api/auth/**` and `/api/users/me` endpoints.
+The access token stays in memory and is cleared when the app process ends.
