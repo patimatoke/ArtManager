@@ -485,15 +485,29 @@ public class ArtManagerApp extends Application {
             "\nОписание: "+order.get("description")+"\nПерсонаж: "+Objects.toString(order.get("characterDetails"),"—"));
         data.setWrapText(true);
         data.setStyle("-fx-text-fill:#cfc4ca;-fx-padding:10;-fx-background-color:#1d191e;-fx-background-radius:10;");
-        VBox messagesBox=new VBox(6); ScrollPane messageScroll=new ScrollPane(messagesBox);
-        messageScroll.setFitToWidth(true); messageScroll.setPrefHeight(180);
+        final Long chatOrderId = selectedOrderId;
+        VBox messagesBox=new VBox(10); messagesBox.setPadding(new Insets(10));
+        ScrollPane messageScroll=new ScrollPane(messagesBox);
+        messageScroll.setFitToWidth(true); messageScroll.setPrefHeight(260);
+        messageScroll.setStyle("-fx-background:#121013;-fx-background-color:#121013;");
         TextArea messageText=new TextArea(); messageText.setPromptText("Напишите сообщение..."); messageText.setPrefRowCount(2);
-        ComboBox<String> messageType=new ComboBox<>(); messageType.getItems().addAll("COMMENT","REVISION_REQUEST"); messageType.setValue("COMMENT");
-        if ("ARTIST".equals(currentUser.get("role"))) messageType.getItems().remove("REVISION_REQUEST");
+        ComboBox<String> messageType=new ComboBox<>();
+        messageType.getItems().add("Сообщение");
+        if ("CLIENT".equals(currentUser.get("role"))) messageType.getItems().add("Запрос на исправления");
+        messageType.setValue("Сообщение");
         Button send=new Button("Отправить");
-        send.setOnAction(e -> runAsync(() -> api.post("/api/orders/"+selectedOrderId+"/messages",
-            Map.of("type",messageType.getValue(),"body",messageText.getText())),
-            r -> { messageText.clear(); loadMessages(selectedOrderId,messagesBox); refreshNotificationCount(notificationsButton); },status));
+        send.setDisable(true);
+        messageText.textProperty().addListener((obs,old,value)->send.setDisable(value==null||value.isBlank()));
+        send.setOnAction(e -> {
+            String body=messageText.getText().trim();
+            if(body.isEmpty()) return;
+            String type="Запрос на исправления".equals(messageType.getValue()) ? "REVISION_REQUEST" : "COMMENT";
+            send.setDisable(true);
+            runAsync(() -> api.post("/api/orders/"+chatOrderId+"/messages",
+                Map.of("type",type,"body",body)),
+                saved -> { messageText.clear(); loadMessages(chatOrderId,messagesBox); refreshNotificationCount(notificationsButton); },
+                error -> { send.setDisable(false); status.setText("Не удалось отправить сообщение: "+error.getMessage()); });
+        });
         Button attach=new Button("Прикрепить референс");
         attach.setOnAction(e -> {
             FileChooser chooser=new FileChooser(); chooser.setTitle("Выберите изображение");
@@ -608,7 +622,11 @@ public class ArtManagerApp extends Application {
             controls.getChildren().addAll(reviewHeading, rating, reviewComment, submitReview, reviewFeedback);
         }
 
-        details.getChildren().setAll(title,orderMeta,data,new Label("Переписка"),messageScroll,messageType,messageText,send,
+        Label chatHeading=new Label("Переписка");
+        chatHeading.setStyle("-fx-font-size:16px;-fx-font-weight:bold;-fx-text-fill:#e4dbe0;");
+        Label chatHint=new Label("Ваши сообщения справа, собеседника — слева.");
+        chatHint.setStyle("-fx-text-fill:#81747b;-fx-font-size:10px;");
+        details.getChildren().setAll(title,orderMeta,data,chatHeading,chatHint,messageScroll,messageType,messageText,send,
             attach,refreshRefs,refsBox,new Label("Файлы переписки"),addAttachment,refreshAttachments,attachmentsBox,
             history,historyBox,controls,status);
         loadMessages(selectedOrderId,messagesBox); loadReferences(selectedOrderId,refsBox);
@@ -1447,11 +1465,51 @@ public class ArtManagerApp extends Application {
 
     private void loadMessages(Long id,VBox box) {
         runAsync(() -> mapper.readValue(api.get("/api/orders/"+id+"/messages"),new TypeReference<List<Map<String,Object>>>(){}),
-            rows -> { box.getChildren().clear(); for(Map<String,Object> m:rows) {
-                Label l=new Label(m.get("authorName")+" ["+m.get("type")+"] · "+m.get("body"));
-                l.setWrapText(true); l.setStyle("-fx-background-color:#f4edf3;-fx-padding:7;-fx-background-radius:6;");
-                box.getChildren().add(l);
-            }},status);
+            rows -> {
+                box.getChildren().clear();
+                if(rows.isEmpty()) {
+                    Label empty=new Label("Здесь пока тихо. Напишите первое сообщение ✨");
+                    empty.setStyle("-fx-text-fill:#81747b;-fx-padding:14;");
+                    box.getChildren().add(empty);
+                    return;
+                }
+                Long myId=currentUser.get("id") instanceof Number ? ((Number)currentUser.get("id")).longValue() : null;
+                for(Map<String,Object> m:rows) {
+                    Long authorId=m.get("authorId") instanceof Number ? ((Number)m.get("authorId")).longValue() : null;
+                    boolean own=myId!=null && myId.equals(authorId);
+                    boolean revision="REVISION_REQUEST".equals(String.valueOf(m.get("type")));
+                    Label author=new Label(own ? "Вы" : String.valueOf(m.get("authorName")));
+                    author.setStyle("-fx-text-fill:#b49aa5;-fx-font-size:10px;-fx-font-weight:bold;");
+                    Label body=new Label(Objects.toString(m.get("body"),""));
+                    body.setWrapText(true);
+                    body.setMaxWidth(480);
+                    body.setStyle("-fx-text-fill:#e4dbe0;-fx-font-size:12px;");
+                    Label kind=new Label(revision ? "Запрос на исправления" : "Сообщение");
+                    kind.setStyle(revision
+                        ? "-fx-text-fill:#e0b7a4;-fx-font-size:10px;-fx-background-color:#493b2d;-fx-background-radius:8;-fx-padding:3 7 3 7;"
+                        : "-fx-text-fill:#b49aa5;-fx-font-size:10px;");
+                    Label time=new Label(formatChatTimestamp(m.get("createdAt")));
+                    time.setStyle("-fx-text-fill:#81747b;-fx-font-size:9px;");
+                    VBox bubble=new VBox(5,author,kind,body,time);
+                    bubble.setMaxWidth(520);
+                    bubble.setPadding(new Insets(9,12,9,12));
+                    bubble.setStyle(own
+                        ? "-fx-background-color:#482b36;-fx-background-radius:12 12 3 12;"
+                        : "-fx-background-color:#211b21;-fx-background-radius:12 12 12 3;-fx-border-color:#40313a;-fx-border-radius:12 12 12 3;");
+                    HBox line=new HBox(bubble);
+                    line.setAlignment(own ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
+                    box.getChildren().add(line);
+                }
+            },status);
+    }
+
+    private String formatChatTimestamp(Object raw) {
+        if(raw==null) return "";
+        try {
+            return java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy · HH:mm")
+                .withZone(java.time.ZoneId.systemDefault())
+                .format(java.time.Instant.parse(String.valueOf(raw)));
+        } catch(Exception ignored) { return String.valueOf(raw); }
     }
     private void loadAttachments(Long id,VBox box) {
         runAsync(() -> mapper.readValue(api.get("/api/orders/"+id+"/attachments"),new TypeReference<List<Map<String,Object>>>(){}),
