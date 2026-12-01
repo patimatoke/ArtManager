@@ -2,6 +2,8 @@ package com.artmanager.desktop;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.concurrent.Task;
@@ -15,6 +17,7 @@ import javafx.scene.shape.Circle;
 import javafx.scene.chart.*;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 import java.io.File;
 import java.io.ByteArrayInputStream;
 import java.util.*;
@@ -34,6 +37,7 @@ public class ArtManagerApp extends Application {
     private ComboBox<String> orderSort;
     private VBox dashboardDetails;
     private Button notificationsButton;
+    private Timeline notificationPolling;
 
     @Override public void start(Stage stage) {
         this.stage = stage;
@@ -95,7 +99,7 @@ public class ArtManagerApp extends Application {
         Button profile = new Button("Профиль");
         profile.setOnAction(e -> { if (dashboardDetails != null) showProfile(dashboardDetails, userLabel); });
         Button logout = new Button("Выйти");
-        logout.setOnAction(e -> { api.clearAccessToken(); currentUser=null; selectedOrderId=null; dashboardDetails=null; showAuth(); });
+        logout.setOnAction(e -> { stopNotificationPolling(); api.clearAccessToken(); currentUser=null; selectedOrderId=null; dashboardDetails=null; showAuth(); });
         Button notifications = new Button("Уведомления");
         notifications.setOnAction(e -> { if (dashboardDetails != null) showNotifications(dashboardDetails, notifications); });
         HBox top = new HBox(15,heading,new Region(),userLabel,profile,notifications,logout);
@@ -115,6 +119,7 @@ public class ArtManagerApp extends Application {
         dashboardDetails = details;
         notificationsButton = notifications;
         refreshNotificationCount(notifications);
+        startNotificationPolling(notifications);
         orderSearch = field("Название, клиент или номер заказа");
         orderStatusFilter = new ComboBox<>();
         orderStatusFilter.getItems().addAll("Все статусы", "NEW", "ACCEPTED", "IN_PROGRESS",
@@ -959,6 +964,25 @@ public class ArtManagerApp extends Application {
                 long count = raw instanceof Number ? ((Number) raw).longValue() : 0;
                 button.setText(count > 0 ? "Уведомления · " + count : "Уведомления");
             }, status);
+    }
+
+    private void startNotificationPolling(Button button) {
+        stopNotificationPolling();
+        notificationPolling = new Timeline(new KeyFrame(Duration.seconds(30),
+            event -> refreshNotificationCount(button)));
+        notificationPolling.setCycleCount(Timeline.INDEFINITE);
+        notificationPolling.play();
+    }
+
+    private void stopNotificationPolling() {
+        if (notificationPolling != null) {
+            notificationPolling.stop();
+            notificationPolling = null;
+        }
+    }
+
+    @Override public void stop() {
+        stopNotificationPolling();
     }
 
     private void showNotifications(VBox details, Button button) {
