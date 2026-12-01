@@ -587,6 +587,17 @@ public class ArtManagerApp extends Application {
                 Label bio = new Label(data.get("bio") == null ? "Художник пока не добавил описание." : String.valueOf(data.get("bio")));
                 bio.setWrapText(true);
                 Label contact = new Label(data.get("contactInfo") == null ? "" : "Контакты: " + data.get("contactInfo"));
+                Label taglineView = new Label(Objects.toString(data.get("tagline"), ""));
+                taglineView.setStyle("-fx-font-size:15px;-fx-text-fill:#b49aa5;");
+                Label specializationView = new Label(data.get("specialization") == null ? "" : "Направление: " + data.get("specialization"));
+                String accentColor = Objects.toString(data.get("accentColor"), "#482b36");
+                name.setStyle("-fx-font-size:20px;-fx-font-weight:bold;-fx-text-fill:" + accentColor + ";");
+                ImageView coverView = new ImageView();
+                coverView.setFitWidth(720); coverView.setFitHeight(170);
+                coverView.setPreserveRatio(true); coverView.setSmooth(true);
+                StackPane coverFrame = new StackPane(coverView);
+                coverFrame.setMinHeight(120);
+                coverFrame.setStyle("-fx-background-color:#211b21;-fx-background-radius:10;-fx-border-color:" + accentColor + ";-fx-border-radius:10;");
                 Label ratingSummary = new Label("Рейтинг: " + (((Number)data.getOrDefault("reviewCount",0)).longValue()==0
                     ? "пока нет отзывов" : String.format(Locale.ROOT, "%.1f / 5 · %s отзывов",
                         ((Number)data.get("averageRating")).doubleValue(), data.get("reviewCount"))));
@@ -648,9 +659,16 @@ public class ArtManagerApp extends Application {
                 Button artistFaq = new Button("Частые вопросы этого художника");
                 artistFaq.setOnAction(ev -> showFaq(details, id, false));
                 Label portfolioHeading = new Label("Портфолио · " + (gallery == null ? 0 : gallery.size()) + " работ");
-                profile.getChildren().setAll(name, bio, contact, ratingSummary, orderFromArtist,
+                profile.getChildren().setAll(coverFrame, name, taglineView, specializationView, bio, contact, ratingSummary, orderFromArtist,
                     new Separator(), new Label("Отзывы клиентов"), reviewList,
                     new Separator(), portfolioHeading, portfolioGrid, artistFaq);
+                if (Boolean.TRUE.equals(data.get("coverAvailable"))) {
+                    runAsync(() -> api.getBytes("/api/artists/" + id + "/cover"),
+                        bytes -> {
+                            Image image = new Image(new ByteArrayInputStream(bytes), 720, 170, true, true);
+                            if (!image.isError()) coverView.setImage(image);
+                        }, feedback);
+                }
                 if (Boolean.TRUE.equals(data.get("avatarAvailable"))) {
                     runAsync(() -> api.getBytes("/api/artists/" + id + "/avatar"),
                         bytes -> {
