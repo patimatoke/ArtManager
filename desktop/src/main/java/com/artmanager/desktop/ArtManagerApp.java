@@ -1079,14 +1079,72 @@ public class ArtManagerApp extends Application {
                 for (Map<String,Object> item : rows) {
                     Long attachmentId=((Number)item.get("id")).longValue();
                     String filename=String.valueOf(item.get("filename"));
-                    Label details=new Label(filename+" · "+item.get("uploadedBy")+" · "+item.get("sizeBytes")+" байт");
-                    Button open=new Button("Открыть файл");
-                    open.setOnAction(e -> runAsync(
-                        () -> api.getBytes("/api/orders/"+id+"/attachments/"+attachmentId+"/file"),
-                        bytes -> openChatAttachment(filename,bytes),status));
-                    HBox row=new HBox(10,details,open); row.setAlignment(Pos.CENTER_LEFT); box.getChildren().add(row);
+                    String contentType=String.valueOf(item.getOrDefault("contentType",""));
+                    long sizeBytes=((Number)item.getOrDefault("sizeBytes",0)).longValue();
+                    Label name=new Label(filename);
+                    name.setWrapText(true);
+                    Label meta=new Label(item.get("uploadedBy")+" · "+formatFileSize(sizeBytes));
+                    meta.setStyle("-fx-text-fill:#a994a0;-fx-font-size:11px;");
+                    String fileUrl="/api/orders/"+id+"/attachments/"+attachmentId+"/file";
+                    if (contentType.startsWith("image/")) {
+                        VBox imageCard=new VBox(6,name,new Label("Загрузка изображения…"),meta);
+                        imageCard.setPadding(new Insets(9));
+                        imageCard.setMaxWidth(230);
+                        imageCard.setStyle("-fx-background-color:#211b21;-fx-background-radius:10;-fx-border-color:#482b36;-fx-border-radius:10;");
+                        box.getChildren().add(imageCard);
+                        runAsync(() -> api.getBytes(fileUrl), bytes -> {
+                            Image image=new Image(new ByteArrayInputStream(bytes),210,150,true,true);
+                            if (image.isError()) {
+                                imageCard.getChildren().set(1,new Label("Не удалось показать миниатюру"));
+                                return;
+                            }
+                            ImageView thumbnail=new ImageView(image);
+                            thumbnail.setFitWidth(210); thumbnail.setFitHeight(150);
+                            thumbnail.setPreserveRatio(true); thumbnail.setSmooth(true);
+                            thumbnail.setOnMouseClicked(e -> showChatImagePreview(filename,bytes));
+                            thumbnail.setStyle("-fx-cursor:hand;");
+                            Label hint=new Label("Нажмите, чтобы увеличить");
+                            hint.setStyle("-fx-text-fill:#b49aa5;-fx-font-size:10px;");
+                            imageCard.getChildren().set(1,new VBox(4,thumbnail,hint));
+                        },status);
+                    } else {
+                        Label pdfIcon=new Label("PDF");
+                        pdfIcon.setStyle("-fx-font-size:18px;-fx-font-weight:bold;-fx-text-fill:#d8cfd2;-fx-background-color:#482b36;-fx-background-radius:7;-fx-padding:9 11 9 11;");
+                        Button open=new Button("Открыть PDF");
+                        open.setOnAction(e -> runAsync(() -> api.getBytes(fileUrl),
+                            bytes -> openChatAttachment(filename,bytes),status));
+                        VBox info=new VBox(4,name,meta);
+                        HBox card=new HBox(12,pdfIcon,info,open);
+                        card.setAlignment(Pos.CENTER_LEFT);
+                        card.setPadding(new Insets(10));
+                        card.setStyle("-fx-background-color:#211b21;-fx-background-radius:10;-fx-border-color:#482b36;-fx-border-radius:10;");
+                        box.getChildren().add(card);
+                    }
                 }
             },status);
+    }
+
+    private String formatFileSize(long bytes) {
+        if (bytes < 1024) return bytes + " Б";
+        if (bytes < 1024 * 1024) return String.format(Locale.ROOT,"%.1f КБ",bytes / 1024.0);
+        return String.format(Locale.ROOT,"%.1f МБ",bytes / (1024.0 * 1024.0));
+    }
+
+    private void showChatImagePreview(String filename, byte[] bytes) {
+        Image image=new Image(new ByteArrayInputStream(bytes));
+        if (image.isError()) { status.setText("Не удалось открыть изображение: "+filename); return; }
+        ImageView view=new ImageView(image);
+        view.setPreserveRatio(true); view.setSmooth(true);
+        view.setFitWidth(1100); view.setFitHeight(800);
+        ScrollPane scroll=new ScrollPane(view);
+        scroll.setFitToWidth(true); scroll.setFitToHeight(true);
+        Stage previewStage=new Stage();
+        previewStage.initOwner(stage);
+        previewStage.setTitle(filename);
+        Scene previewScene=new Scene(new StackPane(scroll),900,650);
+        applyTheme(previewScene);
+        previewStage.setScene(previewScene);
+        previewStage.show();
     }
 
     private void openChatAttachment(String filename, byte[] bytes) {
