@@ -156,7 +156,9 @@ public class ArtManagerApp extends Application {
             gallery.setOnAction(e -> showGallery(details));
             Button finance = new Button("Финансы");
             finance.setOnAction(e -> showFinance(details));
-            VBox left = new VBox(14,refresh,overview,calendar,managePrices,finance,gallery,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
+            Button faq = new Button("FAQ и помощь");
+            faq.setOnAction(e -> showFaq(details, null, true));
+            VBox left = new VBox(14,refresh,overview,calendar,managePrices,finance,gallery,faq,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
             root.setLeft(left); BorderPane.setMargin(left,new Insets(12,10,15,18)); root.setCenter(details);
@@ -552,7 +554,9 @@ public class ArtManagerApp extends Application {
                     runAsync(() -> api.getBytes("/api/artists/" + id + "/gallery/" + workId + "/file"),
                         bytes -> showReferencePreview(String.valueOf(work.get("filename")), bytes), feedback);
                 });
-                profile.getChildren().setAll(name, bio, contact, new Label("Портфолио"), works, viewWork);
+                Button artistFaq = new Button("Частые вопросы этого художника");
+                artistFaq.setOnAction(ev -> showFaq(details, id, false));
+                profile.getChildren().setAll(name, bio, contact, new Label("Портфолио"), works, viewWork, artistFaq);
                 if (Boolean.TRUE.equals(data.get("avatarAvailable"))) {
                     runAsync(() -> api.getBytes("/api/artists/" + id + "/avatar"),
                         bytes -> {
@@ -566,6 +570,93 @@ public class ArtManagerApp extends Application {
         });
         refresh.setOnAction(e -> reload.run());
         details.getChildren().setAll(heading, artists, new HBox(8, refresh, open), profile, feedback);
+        reload.run();
+    }
+
+
+    private void showFaq(VBox details, Long artistId, boolean manage) {
+        Label heading = new Label(manage ? "FAQ и центр помощи" : "Частые вопросы художника");
+        heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
+        TextField search = field("Поиск по вопросам и ответам");
+        ComboBox<String> category = new ComboBox<>();
+        category.getItems().addAll("Все категории", "Заказ", "Оплата", "Сроки", "Правки", "Файлы", "Общее");
+        category.setValue("Все категории");
+        ListView<Map<String,Object>> items = new ListView<>();
+        items.setPrefHeight(300);
+        items.setCellFactory(v -> new ListCell<>() {
+            @Override protected void updateItem(Map<String,Object> item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) setText(null);
+                else setText("[" + item.get("category") + "] " + item.get("question") + "\\n" + item.get("answer"));
+            }
+        });
+        Label feedback = new Label();
+        TextField question = field("Вопрос");
+        TextArea answer = new TextArea(); answer.setPromptText("Подробный ответ"); answer.setPrefRowCount(4);
+        ComboBox<String> editCategory = new ComboBox<>();
+        editCategory.getItems().addAll("Заказ", "Оплата", "Сроки", "Правки", "Файлы", "Общее");
+        editCategory.setValue("Общее");
+        TextField sort = field("Порядок отображения (0, 1, 2...)"); sort.setText("0");
+        CheckBox active = new CheckBox("Показывать клиентам"); active.setSelected(true);
+        Button save = new Button("Добавить вопрос");
+        Button update = new Button("Сохранить изменения");
+        Button remove = new Button("Удалить выбранный");
+        Button clear = new Button("Очистить форму");
+        final Long[] editingId = {null};
+        List<Map<String,Object>> all = new ArrayList<>();
+        Runnable filter = () -> {
+            String q = search.getText() == null ? "" : search.getText().trim().toLowerCase(Locale.ROOT);
+            String cat = category.getValue();
+            List<Map<String,Object>> visible = all.stream().filter(row ->
+                ("Все категории".equals(cat) || cat.equals(row.get("category"))) &&
+                (q.isEmpty() || String.valueOf(row.get("question")).toLowerCase(Locale.ROOT).contains(q)
+                    || String.valueOf(row.get("answer")).toLowerCase(Locale.ROOT).contains(q))).toList();
+            items.getItems().setAll(visible);
+        };
+        Runnable reload = () -> runAsync(() -> mapper.readValue(api.get("/api/faq" +
+            (artistId == null ? "" : "?artistId=" + artistId)), new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> { all.clear(); all.addAll(rows); filter.run(); }, feedback);
+        search.textProperty().addListener((o,old,value) -> filter.run());
+        category.setOnAction(e -> filter.run());
+        items.getSelectionModel().selectedItemProperty().addListener((o,old,row) -> {
+            if (row == null || !manage) return;
+            editingId[0] = ((Number)row.get("id")).longValue();
+            question.setText(String.valueOf(row.get("question")));
+            answer.setText(String.valueOf(row.get("answer")));
+            editCategory.setValue(String.valueOf(row.get("category")));
+            sort.setText(String.valueOf(row.get("sortOrder")));
+            active.setSelected(Boolean.TRUE.equals(row.get("active")));
+            update.setDisable(false);
+        });
+        Runnable clearForm = () -> { editingId[0] = null; question.clear(); answer.clear(); editCategory.setValue("Общее"); sort.setText("0"); active.setSelected(true); update.setDisable(true); };
+        clear.setOnAction(e -> clearForm.run());
+        java.util.function.Supplier<Map<String,Object>> payload = () -> {
+            Map<String,Object> body = new LinkedHashMap<>();
+            body.put("question", question.getText().trim()); body.put("answer", answer.getText().trim());
+            body.put("category", editCategory.getValue()); body.put("sortOrder", Integer.parseInt(sort.getText().trim()));
+            body.put("active", active.isSelected()); return body;
+        };
+        save.setOnAction(e -> {
+            if (question.getText().isBlank() || answer.getText().isBlank()) { feedback.setText("Заполните вопрос и ответ."); return; }
+            runAsync(() -> { api.post("/api/faq", payload.get()); return true; },
+                ok -> { feedback.setText("Вопрос добавлен."); clearForm.run(); reload.run(); }, feedback);
+        });
+        update.setDisable(true);
+        update.setOnAction(e -> {
+            if (editingId[0] == null) return;
+            runAsync(() -> { api.put("/api/faq/" + editingId[0], payload.get()); return true; },
+                ok -> { feedback.setText("Изменения сохранены."); clearForm.run(); reload.run(); }, feedback);
+        });
+        remove.setOnAction(e -> {
+            if (editingId[0] == null) { feedback.setText("Выберите вопрос для удаления."); return; }
+            runAsync(() -> { api.delete("/api/faq/" + editingId[0]); return true; },
+                ok -> { feedback.setText("Вопрос удалён."); clearForm.run(); reload.run(); }, feedback);
+        });
+        VBox content = new VBox(9, heading, search, new Label("Категория"), category, items);
+        if (manage) content.getChildren().addAll(new Label("Управление FAQ"), question, answer,
+            editCategory, sort, active, new HBox(8, save, update, remove, clear));
+        content.getChildren().add(feedback);
+        details.getChildren().setAll(content);
         reload.run();
     }
 
