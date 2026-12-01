@@ -30,13 +30,13 @@ public class ArtManagerApp extends Application {
         register.setMaxWidth(Double.MAX_VALUE);
         login.setMaxWidth(Double.MAX_VALUE);
         register.setOnAction(e -> {
-            String json = "{\\"displayName\\":\\""+escape(name.getText())+"\\",\\"email\\":\\""+escape(email.getText())
-                +"\\",\\"password\\":\\""+escape(password.getText())+"\\",\\"role\\":\\""
-                +(role.getValue().equals("Artist") ? "ARTIST" : "CLIENT")+"\\"}";
+            String json = "{\"displayName\":\"" + escape(name.getText()) + "\",\"email\":\"" + escape(email.getText())
+                + "\",\"password\":\"" + escape(password.getText()) + "\",\"role\":\""
+                + (role.getValue().equals("Artist") ? "ARTIST" : "CLIENT") + "\"}";
             send("/api/auth/register", json);
         });
         login.setOnAction(e -> send("/api/auth/login",
-            "{\\"email\\":\\""+escape(email.getText())+"\\",\\"password\\":\\""+escape(password.getText())+"\\"}"));
+            "{\"email\":\"" + escape(email.getText()) + "\",\"password\":\"" + escape(password.getText()) + "\"}"));
 
         VBox card = new VBox(12, title, new Label("A creative space for artists and clients"),
             name, email, password, new Label("I am joining as"), role, register, login, message);
@@ -67,7 +67,7 @@ public class ArtManagerApp extends Application {
 
     private static String escape(String value) {
         if (value == null) return "";
-        return value.replace("\\", "\\\\").replace("\\"", "\\\\"").replace("\\n", "").replace("\\r", "");
+        return value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "").replace("\r", "");
     }
 
     public static void main(String[] args) {
