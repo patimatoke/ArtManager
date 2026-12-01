@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 
 public class ApiClient {
     public static final String API_URL = System.getProperty("artmanager.api", "http://localhost:8080");
-    private static final Pattern TOKEN_PATTERN = Pattern.compile("\\"token\\"\\s*:\\s*\\"([^\\"]+)\\"");
+    private static final Pattern TOKEN_PATTERN = Pattern.compile("\"token\"\\s*:\\s*\"([^\"]+)\"");
     private final HttpClient client = HttpClient.newHttpClient();
     private volatile String accessToken;
 
