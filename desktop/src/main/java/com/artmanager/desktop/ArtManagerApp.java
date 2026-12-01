@@ -196,9 +196,6 @@ public class ArtManagerApp extends Application {
                 new Label(h.get("changedBy")+": "+h.get("previousStatus")+" → "+h.get("newStatus")+" · "+h.get("createdAt"))); },status);
     }
 
-    private void runAsync(Work work, java.util.function.Consumer<Map<String,Object>> success, Label feedback) {
-        runAsync(() -> work.run(), value -> success.accept((Map<String,Object>)value), feedback);
-    }
     private <T> void runAsync(CallableTask<T> work, java.util.function.Consumer<T> success, Label feedback) {
         feedback.setText("Загрузка...");
         Task<T> task=new Task<>() { @Override protected T call() throws Exception { return work.run(); } };
@@ -208,7 +205,6 @@ public class ArtManagerApp extends Application {
     }
     private TextField field(String prompt) { TextField f=new TextField(); f.setPromptText(prompt); return f; }
     @FunctionalInterface private interface CallableTask<T> { T run() throws Exception; }
-    @FunctionalInterface private interface Work { Object run() throws Exception; }
 
     public static void main(String[] args) { launch(args); }
 }
