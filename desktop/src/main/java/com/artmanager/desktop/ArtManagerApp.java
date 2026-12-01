@@ -602,34 +602,55 @@ public class ArtManagerApp extends Application {
                         row.setWrapText(true); reviewList.getChildren().add(row);
                     }
                 }, feedback);
-                ListView<Map<String,Object>> works = new ListView<>();
                 List<Map<String,Object>> gallery = (List<Map<String,Object>>) data.get("gallery");
-                works.getItems().setAll(gallery == null ? List.of() : gallery);
-                works.setPrefHeight(210);
-                works.setCellFactory(v -> new ListCell<>() {
-                    @Override protected void updateItem(Map<String,Object> item, boolean empty) {
-                        super.updateItem(item, empty);
-                        if (empty || item == null) setText(null);
-                        else setText(String.valueOf(item.get("title")) +
-                            (item.get("description") == null ? "" : "\\n" + item.get("description")));
-                    }
-                });
-                Button viewWork = new Button("Посмотреть выбранную работу");
-                viewWork.setOnAction(ev -> {
-                    Map<String,Object> work = works.getSelectionModel().getSelectedItem();
-                    if (work == null) { feedback.setText("Выберите работу в портфолио."); return; }
+                TilePane portfolioGrid = new TilePane();
+                portfolioGrid.setHgap(12);
+                portfolioGrid.setVgap(12);
+                portfolioGrid.setPrefColumns(3);
+                portfolioGrid.setPrefTileWidth(185);
+                for (Map<String,Object> work : gallery == null ? List.<Map<String,Object>>of() : gallery) {
                     Long workId = ((Number) work.get("id")).longValue();
+                    String filename = String.valueOf(work.get("filename"));
+                    ImageView thumbnail = new ImageView();
+                    thumbnail.setFitWidth(165);
+                    thumbnail.setFitHeight(125);
+                    thumbnail.setPreserveRatio(true);
+                    thumbnail.setSmooth(true);
+                    StackPane imageFrame = new StackPane(thumbnail, new Label("Загрузка…"));
+                    imageFrame.setMinHeight(130);
+                    imageFrame.setStyle("-fx-background-color:#211b21;-fx-background-radius:9;");
+                    Label workTitle = new Label(String.valueOf(work.get("title")));
+                    workTitle.setWrapText(true);
+                    workTitle.setStyle("-fx-font-weight:bold;-fx-text-fill:#d8cfd2;");
+                    Label workDescription = new Label(work.get("description") == null ? "" : String.valueOf(work.get("description")));
+                    workDescription.setWrapText(true);
+                    workDescription.setStyle("-fx-text-fill:#a994a0;-fx-font-size:11px;");
+                    VBox workCard = new VBox(7, imageFrame, workTitle, workDescription);
+                    workCard.setPadding(new Insets(9));
+                    workCard.setPrefWidth(185);
+                    workCard.setStyle("-fx-background-color:#1d191e;-fx-background-radius:11;-fx-border-color:#482b36;-fx-border-radius:11;-fx-cursor:hand;");
+                    workCard.setOnMouseClicked(ev -> runAsync(
+                        () -> api.getBytes("/api/artists/" + id + "/gallery/" + workId + "/file"),
+                        bytes -> showReferencePreview(filename, bytes), feedback));
+                    portfolioGrid.getChildren().add(workCard);
                     runAsync(() -> api.getBytes("/api/artists/" + id + "/gallery/" + workId + "/file"),
-                        bytes -> showReferencePreview(String.valueOf(work.get("filename")), bytes), feedback);
-                });
+                        bytes -> {
+                            Image image = new Image(new ByteArrayInputStream(bytes), 165, 125, true, true);
+                            if (!image.isError()) {
+                                thumbnail.setImage(image);
+                                imageFrame.getChildren().setAll(thumbnail);
+                            } else imageFrame.getChildren().setAll(new Label("Не удалось загрузить"));
+                        }, feedback);
+                }
+                if (portfolioGrid.getChildren().isEmpty()) portfolioGrid.getChildren().add(new Label("Художник пока не опубликовал работы."));
                 Button orderFromArtist = new Button("Заказать у этого художника");
                 orderFromArtist.setOnAction(ev -> showCreateOrder(ordersList, details, id));
                 Button artistFaq = new Button("Частые вопросы этого художника");
                 artistFaq.setOnAction(ev -> showFaq(details, id, false));
-                Label portfolioHeading = new Label("Портфолио · " + works.getItems().size() + " работ");
+                Label portfolioHeading = new Label("Портфолио · " + (gallery == null ? 0 : gallery.size()) + " работ");
                 profile.getChildren().setAll(name, bio, contact, ratingSummary, orderFromArtist,
                     new Separator(), new Label("Отзывы клиентов"), reviewList,
-                    new Separator(), portfolioHeading, works, viewWork, artistFaq);
+                    new Separator(), portfolioHeading, portfolioGrid, artistFaq);
                 if (Boolean.TRUE.equals(data.get("avatarAvailable"))) {
                     runAsync(() -> api.getBytes("/api/artists/" + id + "/avatar"),
                         bytes -> {
