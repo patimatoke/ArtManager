@@ -142,7 +142,12 @@ public class ArtManagerApp extends Application {
             gallery.setOnAction(e -> showGallery(details));
             Button artists = new Button("Художники");
             artists.setOnAction(e -> showArtists(ordersList, details));
-            HBox actions = new HBox(10,refresh,create,gallery,artists);
+            Button favoriteArtists = new Button("♥ Избранные художники");
+            favoriteArtists.setOnAction(e -> showFavoriteArtists(details, ordersList));
+            Button savedArtworks = new Button("♡ Сохранённые работы");
+            savedArtworks.setOnAction(e -> showSavedArtworks(details));
+            VBox actions = new VBox(8, new HBox(8,refresh,create), new HBox(8,gallery,artists),
+                new HBox(8,favoriteArtists,savedArtworks));
             VBox left = new VBox(14,actions,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
@@ -671,7 +676,13 @@ public class ArtManagerApp extends Application {
                     workDescription.setWrapText(true);
                     workDescription.setMaxHeight(42);
                     workDescription.setStyle("-fx-text-fill:#a994a0;-fx-font-size:11px;");
-                    VBox workCard = new VBox(8, imageFrame, cardMeta, workTitle, workDescription);
+                    Button saveWork = new Button("♡ Сохранить работу");
+                    saveWork.setOnAction(ev -> runAsync(
+                        () -> api.post("/api/favorites/artworks/" + workId, Map.of()),
+                        saved -> { saveWork.setText("♥ Сохранено"); saveWork.setDisable(true); feedback.setText("Работа добавлена в сохранённые."); },
+                        feedback));
+                    saveWork.setOnMouseClicked(ev -> ev.consume());
+                    VBox workCard = new VBox(8, imageFrame, cardMeta, workTitle, workDescription, saveWork);
                     workCard.setPadding(new Insets(10));
                     workCard.setPrefWidth(205);
                     workCard.setStyle("-fx-background-color:#1d191e;-fx-background-radius:13;-fx-border-color:#40313a;-fx-border-radius:13;-fx-cursor:hand;");
@@ -691,6 +702,11 @@ public class ArtManagerApp extends Application {
                 portfolioSearch.textProperty().addListener((o, old, value) -> filterPortfolio.run());
                 portfolioCategory.setOnAction(ev -> filterPortfolio.run());
                 filterPortfolio.run();
+                Button saveArtist = new Button("♥ Добавить в избранные художники");
+                saveArtist.setOnAction(ev -> runAsync(
+                    () -> api.post("/api/favorites/artists/" + id, Map.of()),
+                    saved -> { saveArtist.setText("♥ Художник в избранном"); saveArtist.setDisable(true); feedback.setText("Художник добавлен в избранное."); },
+                    feedback));
                 Button orderFromArtist = new Button("Заказать у этого художника");
                 orderFromArtist.setOnAction(ev -> showCreateOrder(ordersList, details, id));
                 Button artistFaq = new Button("Частые вопросы этого художника");
@@ -698,7 +714,7 @@ public class ArtManagerApp extends Application {
                 Label portfolioHeading = new Label("Портфолио");
                 portfolioHeading.setStyle("-fx-font-size:19px;-fx-font-weight:bold;-fx-text-fill:#e0d6da;");
                 VBox portfolioControls = new VBox(7, new HBox(9, portfolioSearch, portfolioCategory), portfolioCount);
-                profile.getChildren().setAll(coverFrame, name, taglineView, specializationView, bio, contact, ratingSummary, orderFromArtist,
+                profile.getChildren().setAll(coverFrame, name, taglineView, specializationView, bio, contact, ratingSummary, saveArtist, orderFromArtist,
                     new Separator(), new Label("Отзывы клиентов"), reviewList,
                     new Separator(), portfolioHeading, portfolioControls, portfolioGrid, artistFaq);
                 if (Boolean.TRUE.equals(data.get("coverAvailable"))) {
@@ -724,6 +740,91 @@ public class ArtManagerApp extends Application {
         reload.run();
     }
 
+
+    private void showFavoriteArtists(VBox details, ListView<Map<String,Object>> ordersList) {
+        Label heading = new Label("Избранные художники");
+        heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
+        ListView<Map<String,Object>> items = new ListView<>();
+        items.setPrefHeight(360);
+        items.setCellFactory(v -> new ListCell<>() {
+            @Override protected void updateItem(Map<String,Object> item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) setText(null);
+                else setText(item.get("displayName") + " · " +
+                    (((Number)item.getOrDefault("reviewCount",0)).longValue() == 0 ? "Без отзывов" :
+                        String.format(Locale.ROOT, "%.1f ★ · %s отзывов",
+                            ((Number)item.get("averageRating")).doubleValue(), item.get("reviewCount"))) +
+                    (item.get("specialization") == null ? "" : "\\n" + item.get("specialization")) +
+                    (item.get("bio") == null ? "" : "\\n" + item.get("bio")));
+            }
+        });
+        Label feedback = new Label();
+        Button refresh = new Button("Обновить");
+        Button order = new Button("Заказать у выбранного художника");
+        Button remove = new Button("Убрать из избранного");
+        Runnable reload = () -> runAsync(
+            () -> mapper.readValue(api.get("/api/favorites/artists"), new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> { items.getItems().setAll(rows); feedback.setText(rows.isEmpty() ? "Пока нет избранных художников." : "Сохранено художников: " + rows.size()); },
+            feedback);
+        refresh.setOnAction(e -> reload.run());
+        remove.setOnAction(e -> {
+            Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
+            if (selected == null) { feedback.setText("Выберите художника."); return; }
+            Long id = ((Number)selected.get("id")).longValue();
+            runAsync(() -> { api.delete("/api/favorites/artists/" + id); return true; },
+                result -> { feedback.setText("Художник удалён из избранного."); reload.run(); }, feedback);
+        });
+        order.setOnAction(e -> {
+            Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
+            if (selected == null) { feedback.setText("Выберите художника."); return; }
+            showCreateOrder(ordersList, details, ((Number)selected.get("id")).longValue());
+        });
+        details.getChildren().setAll(heading, items, new HBox(8,refresh,order,remove), feedback);
+        reload.run();
+    }
+
+    private void showSavedArtworks(VBox details) {
+        Label heading = new Label("Сохранённые работы");
+        heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
+        ListView<Map<String,Object>> items = new ListView<>();
+        items.setPrefHeight(360);
+        items.setCellFactory(v -> new ListCell<>() {
+            @Override protected void updateItem(Map<String,Object> item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) setText(null);
+                else setText(item.get("title") + " · " + item.get("artistName") +
+                    (item.get("category") == null ? "" : " · " + item.get("category")) +
+                    (item.get("description") == null ? "" : "\\n" + item.get("description")));
+            }
+        });
+        Label feedback = new Label();
+        Button refresh = new Button("Обновить");
+        Button open = new Button("Открыть работу");
+        Button remove = new Button("Убрать из сохранённых");
+        Runnable reload = () -> runAsync(
+            () -> mapper.readValue(api.get("/api/favorites/artworks"), new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> { items.getItems().setAll(rows); feedback.setText(rows.isEmpty() ? "Пока нет сохранённых работ." : "Сохранено работ: " + rows.size()); },
+            feedback);
+        refresh.setOnAction(e -> reload.run());
+        open.setOnAction(e -> {
+            Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
+            if (selected == null) { feedback.setText("Выберите работу."); return; }
+            Long artistId = ((Number)selected.get("artistId")).longValue();
+            Long artworkId = ((Number)selected.get("artworkId")).longValue();
+            String filename = Objects.toString(selected.get("filename"), "Работа");
+            runAsync(() -> api.getBytes("/api/artists/" + artistId + "/gallery/" + artworkId + "/file"),
+                bytes -> showReferencePreview(filename, bytes), feedback);
+        });
+        remove.setOnAction(e -> {
+            Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
+            if (selected == null) { feedback.setText("Выберите работу."); return; }
+            Long id = ((Number)selected.get("artworkId")).longValue();
+            runAsync(() -> { api.delete("/api/favorites/artworks/" + id); return true; },
+                result -> { feedback.setText("Работа удалена из сохранённых."); reload.run(); }, feedback);
+        });
+        details.getChildren().setAll(heading, items, new HBox(8,refresh,open,remove), feedback);
+        reload.run();
+    }
 
     private void showFaq(VBox details, Long artistId, boolean manage) {
         Label heading = new Label(manage ? "FAQ и центр помощи" : "Частые вопросы художника");
