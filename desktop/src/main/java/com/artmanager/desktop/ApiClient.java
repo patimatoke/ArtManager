@@ -55,18 +55,18 @@ public class ApiClient {
     }
     public void upload(String path, Path file, Map<String,String> fields) throws Exception {
         String boundary = "ArtManager-" + UUID.randomUUID();
-        String filename = file.getFileName().toString().replace("\\\"", "");
+        String filename = file.getFileName().toString().replace("\"", "");
         String mime = Files.probeContentType(file);
         if (mime == null) mime = "application/octet-stream";
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         for (Map.Entry<String,String> field : fields.entrySet()) {
-            out.write(("--" + boundary + "\\r\\nContent-Disposition: form-data; name=\\"" +
-                field.getKey() + "\\"\\r\\n\\r\\n" + field.getValue() + "\\r\\n").getBytes(StandardCharsets.UTF_8));
+            out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" +
+                field.getKey() + "\"\r\n\r\n" + field.getValue() + "\r\n").getBytes(StandardCharsets.UTF_8));
         }
-        out.write(("--" + boundary + "\\r\\nContent-Disposition: form-data; name=\\"file\\"; filename=\\"" +
-            filename + "\\"\\r\\nContent-Type: " + mime + "\\r\\n\\r\\n").getBytes(StandardCharsets.UTF_8));
+        out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" +
+            filename + "\"\r\nContent-Type: " + mime + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         out.write(Files.readAllBytes(file));
-        out.write(("\\r\\n--" + boundary + "--\\r\\n").getBytes(StandardCharsets.UTF_8));
+        out.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(API_URL + path))
             .header("Content-Type", "multipart/form-data; boundary=" + boundary)
             .POST(HttpRequest.BodyPublishers.ofByteArray(out.toByteArray()));
