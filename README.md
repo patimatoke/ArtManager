@@ -123,3 +123,32 @@ malware/image-content scanning, and formal status-transition rules remain future
 The local upload folder must be on persistent storage; local disk uploads are not suitable
 for ephemeral hosting instances. For production, use private object storage and a managed
 database, enforce HTTPS, configure secrets, and back up the database and uploaded files.
+
+
+## Mobile-ready API connectivity
+
+The REST API is shared by the Windows desktop client and future Android clients.
+Native Android apps use the same HTTPS API base URL and send the same bearer token
+in the `Authorization` header; browser CORS rules do not apply to native Android
+network requests.
+
+- `GET /api/health` — public lightweight connectivity check. It returns the service
+  name, API version, status and server timestamp without exposing database or
+  deployment secrets.
+- Set `APP_ALLOWED_ORIGINS` to a comma-separated list of exact browser origins when
+  using multiple web-based clients, for example
+  `https://app.example.com,https://admin.example.com`. This setting is for browser
+  clients; native Android apps do not need CORS permission.
+- Configure the same deployed HTTPS API base URL in each client. Do not point an
+  Android release build at `localhost`: on a phone, localhost means the phone itself.
+
+Example health response:
+
+```json
+{
+  "status": "UP",
+  "service": "ArtManager API",
+  "apiVersion": "1",
+  "timestamp": "2026-12-02T00:00:00Z"
+}
+```
