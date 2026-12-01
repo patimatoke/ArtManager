@@ -34,7 +34,7 @@ public class PublicArtistController {
     }
     public record ArtistCard(Long id, String displayName, String bio, boolean avatarAvailable, double averageRating, long reviewCount, String specialization, String tagline, String accentColor) {}
     public record ArtistArtwork(Long id, String title, String description, String filename,
-            String contentType, java.time.Instant createdAt, boolean featured, int displayOrder) {}
+            String contentType, java.time.Instant createdAt, boolean featured, int displayOrder, String category) {}
     public record ArtistProfile(Long id, String displayName, String bio, String contactInfo,
             boolean avatarAvailable, List<ArtistArtwork> gallery, double averageRating, long reviewCount,
             String specialization, String tagline, String accentColor, boolean coverAvailable) {}
@@ -57,7 +57,7 @@ public class PublicArtistController {
         AppUser a = artist(id);
         List<ArtistArtwork> gallery = artworks.findAllByArtist_IdAndPublicVisibleTrueOrderByFeaturedDescDisplayOrderAscCreatedAtDesc(id).stream()
             .map(w -> new ArtistArtwork(w.getId(), w.getTitle(), w.getDescription(),
-                w.getOriginalFilename(), w.getContentType(), w.getCreatedAt(), w.isFeatured(), w.getDisplayOrder())).toList();
+                w.getOriginalFilename(), w.getContentType(), w.getCreatedAt(), w.isFeatured(), w.getDisplayOrder(), w.getCategory())).toList();
         List<ArtistReview> rows = reviews.findAllByArtist_IdOrderByCreatedAtDesc(id);
         double average = rows.isEmpty() ? 0.0 : rows.stream()
             .mapToInt(ArtistReview::getRating).average().orElse(0.0);
