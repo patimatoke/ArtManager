@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
@@ -21,30 +22,44 @@ public class OrderController {
     private final OrderRepository orders;
     private final UserRepository users;
     private final OrderStatusHistoryRepository history;
+    private final PriceItemRepository prices;
 
-    public OrderController(OrderRepository orders, UserRepository users, OrderStatusHistoryRepository history) {
-        this.orders = orders; this.users = users; this.history = history;
+    public OrderController(OrderRepository orders, UserRepository users, OrderStatusHistoryRepository history,
+                           PriceItemRepository prices) {
+        this.orders = orders; this.users = users; this.history = history; this.prices = prices;
     }
     public record CreateOrderRequest(@NotBlank @Size(max = 120) String title,
         @NotNull OrderType orderType, @NotNull BackgroundType backgroundType,
-        @NotBlank @Size(max = 4000) String description, @Size(max = 2000) String characterDetails) {}
+        @NotBlank @Size(max = 4000) String description, @Size(max = 2000) String characterDetails, Long priceItemId) {}
     public record UpdateStatusRequest(@NotNull OrderStatus status) {}
     public record OrderResponse(Long id, Long clientId, String clientName, String title,
         OrderType orderType, BackgroundType backgroundType, String description,
-        String characterDetails, OrderStatus status, Instant createdAt, Instant updatedAt) {
+        String characterDetails, OrderStatus status, BigDecimal agreedPrice, String priceTitle,
+        Instant createdAt, Instant updatedAt) {
         static OrderResponse from(CommissionOrder o) {
             return new OrderResponse(o.getId(), o.getClient().getId(), o.getClient().getDisplayName(),
                 o.getTitle(), o.getOrderType(), o.getBackgroundType(), o.getDescription(),
-                o.getCharacterDetails(), o.getStatus(), o.getCreatedAt(), o.getUpdatedAt());
+                o.getCharacterDetails(), o.getStatus(), o.getAgreedPrice(), o.getPriceTitle(), o.getCreatedAt(), o.getUpdatedAt());
         }
     }
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
     public OrderResponse create(@Valid @RequestBody CreateOrderRequest request, Authentication auth) {
         AppUser client = currentUser(auth);
         if (client.getRole() != UserRole.CLIENT) throw new AccessDeniedException("Only clients can create orders.");
+        BigDecimal agreedPrice = null;
+        String priceTitle = null;
+        if (request.priceItemId() != null) {
+            PriceItem item = prices.findByIdAndActiveTrue(request.priceItemId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected price is no longer available."));
+            if (item.getOrderType() != request.orderType() || item.getBackgroundType() != request.backgroundType()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected price does not match the order options.");
+            }
+            agreedPrice = item.getPrice();
+            priceTitle = item.getTitle();
+        }
         return OrderResponse.from(orders.save(new CommissionOrder(client, request.title().trim(),
             request.orderType(), request.backgroundType(), request.description().trim(),
-            request.characterDetails() == null ? null : request.characterDetails().trim())));
+            request.characterDetails() == null ? null : request.characterDetails().trim(), agreedPrice, priceTitle)));
     }
     @GetMapping
     public List<OrderResponse> list(Authentication auth) {

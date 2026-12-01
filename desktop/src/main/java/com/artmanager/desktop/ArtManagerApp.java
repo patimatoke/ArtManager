@@ -16,6 +16,7 @@ import javafx.stage.Stage;
 import java.io.File;
 import java.io.ByteArrayInputStream;
 import java.util.*;
+import java.math.BigDecimal;
 
 public class ArtManagerApp extends Application {
     private final ApiClient api = new ApiClient();
@@ -104,7 +105,9 @@ public class ArtManagerApp extends Application {
             root.setLeft(left); BorderPane.setMargin(left,new Insets(12,10,15,18)); root.setCenter(details);
             BorderPane.setMargin(details,new Insets(15,18,15,10)); stage.setScene(new Scene(root,1050,720));
         } else {
-            VBox left = new VBox(10,refresh,ordersList); VBox.setVgrow(ordersList,Priority.ALWAYS);
+            Button managePrices = new Button("Прайс-лист");
+            managePrices.setOnAction(e -> showPriceManager(details));
+            VBox left = new VBox(10,refresh,managePrices,ordersList); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
             root.setLeft(left); BorderPane.setMargin(left,new Insets(12,10,15,18)); root.setCenter(details);
@@ -125,13 +128,26 @@ public class ArtManagerApp extends Application {
         ComboBox<String> background=new ComboBox<>(); background.getItems().addAll("NONE","DETAILED"); background.setValue("NONE");
         TextArea description=new TextArea(); description.setPromptText("Опишите желаемый рисунок"); description.setPrefRowCount(5);
         TextArea character=new TextArea(); character.setPromptText("Описание персонажа (необязательно)"); character.setPrefRowCount(3);
+        ComboBox<String> priceChoice=new ComboBox<>(); priceChoice.setPromptText("Выберите услугу из прайс-листа");
+        Map<String,Long> priceIds=new HashMap<>(); Label priceInfo=new Label("Стоимость не выбрана");
+        priceChoice.setOnAction(e->priceInfo.setText(priceChoice.getValue()==null?"Стоимость не выбрана":"Выбрано: "+priceChoice.getValue()));
+        Runnable reloadPrices=()->runAsync(()->mapper.readValue(api.get("/api/prices"),new TypeReference<List<Map<String,Object>>>(){}),rows->{
+            String previous=priceChoice.getValue();priceChoice.getItems().clear();priceIds.clear();
+            for(Map<String,Object> item:rows)if(item.get("orderType").equals(type.getValue())&&item.get("backgroundType").equals(background.getValue())){
+                String label=item.get("title")+" — "+item.get("price")+" ₽";priceChoice.getItems().add(label);priceIds.put(label,((Number)item.get("id")).longValue());}
+            if(previous!=null&&priceIds.containsKey(previous))priceChoice.setValue(previous);else priceChoice.setValue(null);
+            if(priceChoice.getItems().isEmpty())priceChoice.setPromptText("Для этих параметров цены пока нет");
+        },status);
+        type.setOnAction(e->reloadPrices.run());background.setOnAction(e->reloadPrices.run());reloadPrices.run();
         Button save=new Button("Отправить заказ"); Label feedback=new Label();
-        save.setOnAction(e -> runAsync(() -> api.post("/api/orders",Map.of(
-            "title",title.getText(),"orderType",type.getValue(),"backgroundType",background.getValue(),
-            "description",description.getText(),"characterDetails",character.getText())),
-            response -> { feedback.setText("Заказ создан!"); loadOrders(list,details); },feedback));
+        save.setOnAction(e->runAsync(()->{
+            Map<String,Object> request=new LinkedHashMap<>();request.put("title",title.getText());request.put("orderType",type.getValue());
+            request.put("backgroundType",background.getValue());request.put("description",description.getText());request.put("characterDetails",character.getText());
+            if(priceChoice.getValue()!=null)request.put("priceItemId",priceIds.get(priceChoice.getValue()));
+            return api.post("/api/orders",request);
+        },response->{feedback.setText("Заказ создан!");loadOrders(list,details);},feedback));
         details.getChildren().setAll(new Label("Новый заказ"),title,new Label("Тип работы"),type,
-            new Label("Фон"),background,description,character,save,feedback);
+            new Label("Фон"),background,new Label("Стоимость"),priceChoice,priceInfo,description,character,save,feedback);
     }
 
     private void showOrder(Map<String,Object> order, VBox details) {
@@ -139,7 +155,7 @@ public class ArtManagerApp extends Application {
         Label title=new Label("#"+selectedOrderId+" · "+order.get("title"));
         title.setStyle("-fx-font-size:21px;-fx-font-weight:bold;");
         Label data=new Label("Клиент: "+order.get("clientName")+"\nТип: "+order.get("orderType")+
-            "\nФон: "+order.get("backgroundType")+"\nСтатус: "+order.get("status")+
+            "\nФон: "+order.get("backgroundType")+"\nСтоимость: "+(order.get("agreedPrice")==null?"не указана":order.get("agreedPrice")+" ₽")+"\nСтатус: "+order.get("status")+
             "\nОписание: "+order.get("description")+"\nПерсонаж: "+order.get("characterDetails"));
         data.setWrapText(true);
         VBox messagesBox=new VBox(6); ScrollPane messageScroll=new ScrollPane(messagesBox);
@@ -178,6 +194,38 @@ public class ArtManagerApp extends Application {
         details.getChildren().setAll(title,data,new Label("Переписка"),messageScroll,messageType,messageText,send,
             attach,refreshRefs,refsBox,history,historyBox,controls,status);
         loadMessages(selectedOrderId,messagesBox); loadReferences(selectedOrderId,refsBox);
+    }
+
+    private void showPriceManager(VBox details) {
+        Label heading=new Label("Прайс-лист");heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
+        ListView<Map<String,Object>> items=new ListView<>();items.setPrefHeight(220);
+        items.setCellFactory(v->new ListCell<>(){@Override protected void updateItem(Map<String,Object> p,boolean empty){
+            super.updateItem(p,empty);setText(empty||p==null?null:p.get("title")+" · "+p.get("orderType")+" · "+p.get("backgroundType")+" · "+p.get("price")+" ₽");}});
+        TextField title=field("Название услуги");ComboBox<String> type=new ComboBox<>();
+        type.getItems().addAll("SKETCH","LINEART","FULL_COLOR","FULL_ILLUSTRATION");type.setValue("FULL_COLOR");
+        ComboBox<String> background=new ComboBox<>();background.getItems().addAll("NONE","DETAILED");background.setValue("NONE");
+        TextField price=field("Цена в рублях, например 1500.00");TextField description=field("Описание (необязательно)");
+        Label feedback=new Label();Button save=new Button("Добавить услугу"),remove=new Button("Убрать из прайс-листа"),clear=new Button("Очистить");
+        final Long[] editing={null};
+        Runnable reset=()->{editing[0]=null;items.getSelectionModel().clearSelection();title.clear();price.clear();description.clear();
+            type.setValue("FULL_COLOR");background.setValue("NONE");save.setText("Добавить услугу");};
+        Runnable refresh=()->runAsync(()->mapper.readValue(api.get("/api/prices"),new TypeReference<List<Map<String,Object>>>(){}),
+            rows->items.getItems().setAll(rows),feedback);
+        items.getSelectionModel().selectedItemProperty().addListener((o,old,p)->{if(p==null)return;editing[0]=((Number)p.get("id")).longValue();
+            title.setText(String.valueOf(p.get("title")));type.setValue(String.valueOf(p.get("orderType")));
+            background.setValue(String.valueOf(p.get("backgroundType")));price.setText(String.valueOf(p.get("price")));
+            description.setText(p.get("description")==null?"":String.valueOf(p.get("description")));save.setText("Сохранить изменения");});
+        save.setOnAction(e->{try{BigDecimal amount=new BigDecimal(price.getText().trim().replace(',','.'));
+            Map<String,Object> request=new LinkedHashMap<>();request.put("title",title.getText().trim());request.put("orderType",type.getValue());
+            request.put("backgroundType",background.getValue());request.put("price",amount);request.put("description",description.getText().trim());
+            runAsync(()->editing[0]==null?api.post("/api/prices",request):api.put("/api/prices/"+editing[0],request),
+                result->{feedback.setText("Прайс-лист сохранён.");reset.run();refresh.run();},feedback);
+        }catch(NumberFormatException ex){feedback.setText("Введите цену числом, например 1500 или 1500.50.");}});
+        remove.setOnAction(e->{if(editing[0]==null){feedback.setText("Выберите услугу в списке.");return;}Long id=editing[0];
+            runAsync(()->{api.delete("/api/prices/"+id);return true;},r->{feedback.setText("Услуга убрана из прайс-листа.");reset.run();refresh.run();},feedback);});
+        clear.setOnAction(e->reset.run());
+        details.getChildren().setAll(heading,items,title,new Label("Тип работы"),type,new Label("Фон"),background,
+            price,description,new HBox(8,save,remove,clear),feedback);refresh.run();
     }
 
     private void loadMessages(Long id,VBox box) {

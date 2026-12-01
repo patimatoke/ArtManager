@@ -23,6 +23,8 @@ public class ApiClient {
     public Map<String,Object> patch(String path, Object body) throws Exception {
         return sendJson("PATCH", path, body);
     }
+    public Map<String,Object> put(String path, Object body) throws Exception { return sendJson("PUT", path, body); }
+    public void delete(String path) throws Exception { send("DELETE", path, null, null); }
     public Map<String,Object> getObject(String path) throws Exception {
         HttpResponse<String> response = send("GET", path, null, null);
         return mapper.readValue(response.body(), new TypeReference<>() {});
@@ -42,7 +44,7 @@ public class ApiClient {
         if (contentType != null) b.header("Content-Type", contentType);
         if (accessToken != null) b.header("Authorization", "Bearer " + accessToken);
         if (method.equals("GET")) b.GET();
-        else b.method(method, publisher);
+        else b.method(method, publisher == null ? HttpRequest.BodyPublishers.noBody() : publisher);
         HttpResponse<String> response = client.send(b.build(), HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() >= 400)
             throw new IllegalStateException("HTTP " + response.statusCode() + ": " + response.body());

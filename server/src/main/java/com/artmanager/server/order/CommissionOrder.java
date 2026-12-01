@@ -3,6 +3,7 @@ package com.artmanager.server.order;
 import com.artmanager.server.user.AppUser;
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "commission_orders")
@@ -32,6 +33,12 @@ public class CommissionOrder {
     @Column(length = 2000)
     private String characterDetails;
 
+    @Column(precision = 10, scale = 2)
+    private BigDecimal agreedPrice;
+
+    @Column(length = 120)
+    private String priceTitle;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private OrderStatus status = OrderStatus.NEW;
@@ -46,13 +53,15 @@ public class CommissionOrder {
 
     public CommissionOrder(AppUser client, String title, OrderType orderType,
                            BackgroundType backgroundType, String description,
-                           String characterDetails) {
+                           String characterDetails, BigDecimal agreedPrice, String priceTitle) {
         this.client = client;
         this.title = title;
         this.orderType = orderType;
         this.backgroundType = backgroundType;
         this.description = description;
         this.characterDetails = characterDetails;
+        this.agreedPrice = agreedPrice;
+        this.priceTitle = priceTitle;
     }
 
     @PrePersist
@@ -75,6 +84,8 @@ public class CommissionOrder {
     public String getDescription() { return description; }
     public String getCharacterDetails() { return characterDetails; }
     public OrderStatus getStatus() { return status; }
+    public BigDecimal getAgreedPrice() { return agreedPrice; }
+    public String getPriceTitle() { return priceTitle; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void setStatus(OrderStatus status) { this.status = status; }
