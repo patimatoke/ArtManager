@@ -83,6 +83,9 @@ public class OrderCollaborationController {
         AppUser user = users.findByEmailIgnoreCase(auth.getName())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
         CommissionOrder order = findOrder(orderId);
+        if (user.getRole() == UserRole.ARTIST && (order.getArtist() == null || !order.getArtist().getId().equals(user.getId()))) {
+            throw new AccessDeniedException("This order is assigned to another artist.");
+        }
         if (user.getRole() != UserRole.ARTIST && !order.getClient().getId().equals(user.getId())) {
             throw new AccessDeniedException("You cannot access this order.");
         }

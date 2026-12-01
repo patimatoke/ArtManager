@@ -24,7 +24,7 @@ public class NotificationService {
     public void notifyNewOrder(CommissionOrder order) {
         String title = "Новый заказ";
         String body = order.getClient().getDisplayName() + " создал(а) заказ «" + order.getTitle() + "».";
-        notifyArtists(order, "NEW_ORDER", title, body);
+        notifyAssignedArtist(order, "NEW_ORDER", title, body);
     }
 
     @Transactional
@@ -43,16 +43,13 @@ public class NotificationService {
             ? " отправил(а) запрос на исправления по заказу «"
             : " написал(а) по заказу «") + order.getTitle() + "».";
         if (author.getRole() == UserRole.CLIENT) {
-            notifyArtists(order, type, title, body);
+            notifyAssignedArtist(order, type, title, body);
         } else {
             notifications.save(new Notification(order.getClient(), order, type, title, body));
         }
     }
 
-    private void notifyArtists(CommissionOrder order, String type, String title, String body) {
-        List<AppUser> artists = users.findAllByRole(UserRole.ARTIST);
-        for (AppUser artist : artists) {
-            notifications.save(new Notification(artist, order, type, title, body));
-        }
+    private void notifyAssignedArtist(CommissionOrder order, String type, String title, String body) {
+        if (order.getArtist() != null) notifications.save(new Notification(order.getArtist(), order, type, title, body));
     }
 }

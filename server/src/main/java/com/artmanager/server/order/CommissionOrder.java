@@ -16,6 +16,10 @@ public class CommissionOrder {
     @JoinColumn(name = "client_id", nullable = false)
     private AppUser client;
 
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "artist_id")
+    private AppUser artist;
+
     @Column(nullable = false, length = 120)
     private String title;
 
@@ -51,10 +55,11 @@ public class CommissionOrder {
 
     protected CommissionOrder() {}
 
-    public CommissionOrder(AppUser client, String title, OrderType orderType,
+    public CommissionOrder(AppUser client, AppUser artist, String title, OrderType orderType,
                            BackgroundType backgroundType, String description,
                            String characterDetails, BigDecimal agreedPrice, String priceTitle) {
         this.client = client;
+        this.artist = artist;
         this.title = title;
         this.orderType = orderType;
         this.backgroundType = backgroundType;
@@ -78,6 +83,7 @@ public class CommissionOrder {
 
     public Long getId() { return id; }
     public AppUser getClient() { return client; }
+    public AppUser getArtist() { return artist; }
     public String getTitle() { return title; }
     public OrderType getOrderType() { return orderType; }
     public BackgroundType getBackgroundType() { return backgroundType; }

@@ -201,6 +201,12 @@ public class ArtManagerApp extends Application {
         ComboBox<String> background=new ComboBox<>(); background.getItems().addAll("NONE","DETAILED"); background.setValue("NONE");
         TextArea description=new TextArea(); description.setPromptText("Опишите желаемый рисунок"); description.setPrefRowCount(5);
         TextArea character=new TextArea(); character.setPromptText("Описание персонажа (необязательно)"); character.setPrefRowCount(3);
+        ComboBox<String> artistChoice=new ComboBox<>(); artistChoice.setPromptText("Выберите художника");
+        Map<String,Long> artistIds=new HashMap<>();
+        runAsync(()->mapper.readValue(api.get("/api/artists"),new TypeReference<List<Map<String,Object>>>(){}),rows->{
+            artistChoice.getItems().clear(); artistIds.clear();
+            for(Map<String,Object> artist:rows){String label=String.valueOf(artist.get("displayName"))+" · #"+artist.get("id");artistChoice.getItems().add(label);artistIds.put(label,((Number)artist.get("id")).longValue());}
+        },status);
         ComboBox<String> priceChoice=new ComboBox<>(); priceChoice.setPromptText("Выберите услугу из прайс-листа");
         Map<String,Long> priceIds=new HashMap<>(); Label priceInfo=new Label("Стоимость не выбрана");
         priceChoice.setOnAction(e->priceInfo.setText(priceChoice.getValue()==null?"Стоимость не выбрана":"Выбрано: "+priceChoice.getValue()));
@@ -214,13 +220,14 @@ public class ArtManagerApp extends Application {
         type.setOnAction(e->reloadPrices.run());background.setOnAction(e->reloadPrices.run());reloadPrices.run();
         Button save=new Button("Отправить заказ"); Label feedback=new Label();
         save.setOnAction(e->runAsync(()->{
-            Map<String,Object> request=new LinkedHashMap<>();request.put("title",title.getText());request.put("orderType",type.getValue());
+            if(artistChoice.getValue()==null) throw new IllegalStateException("Сначала выберите художника.");
+            Map<String,Object> request=new LinkedHashMap<>();request.put("title",title.getText());request.put("artistId",artistIds.get(artistChoice.getValue()));request.put("orderType",type.getValue());
             request.put("backgroundType",background.getValue());request.put("description",description.getText());request.put("characterDetails",character.getText());
             if(priceChoice.getValue()!=null)request.put("priceItemId",priceIds.get(priceChoice.getValue()));
             return api.post("/api/orders",request);
         },response->{feedback.setText("Заказ создан!");loadOrders(list,details);},feedback));
         details.getChildren().setAll(new Label("Новый заказ"),title,new Label("Тип работы"),type,
-            new Label("Фон"),background,new Label("Стоимость"),priceChoice,priceInfo,description,character,save,feedback);
+            new Label("Художник"),artistChoice,new Label("Фон"),background,new Label("Стоимость"),priceChoice,priceInfo,description,character,save,feedback);
     }
 
     private void showOrder(Map<String,Object> order, VBox details) {

@@ -33,22 +33,26 @@ public class OrderController {
     }
     public record CreateOrderRequest(@NotBlank @Size(max = 120) String title,
         @NotNull OrderType orderType, @NotNull BackgroundType backgroundType,
-        @NotBlank @Size(max = 4000) String description, @Size(max = 2000) String characterDetails, Long priceItemId) {}
+        @NotBlank @Size(max = 4000) String description, @Size(max = 2000) String characterDetails, @NotNull Long artistId, Long priceItemId) {}
     public record UpdateStatusRequest(@NotNull OrderStatus status) {}
     public record OrderResponse(Long id, Long clientId, String clientName, String title,
         OrderType orderType, BackgroundType backgroundType, String description,
-        String characterDetails, OrderStatus status, BigDecimal agreedPrice, String priceTitle,
+        String characterDetails, OrderStatus status, BigDecimal agreedPrice, String priceTitle, Long artistId, String artistName,
         Instant createdAt, Instant updatedAt) {
         static OrderResponse from(CommissionOrder o) {
             return new OrderResponse(o.getId(), o.getClient().getId(), o.getClient().getDisplayName(),
                 o.getTitle(), o.getOrderType(), o.getBackgroundType(), o.getDescription(),
-                o.getCharacterDetails(), o.getStatus(), o.getAgreedPrice(), o.getPriceTitle(), o.getCreatedAt(), o.getUpdatedAt());
+                o.getCharacterDetails(), o.getStatus(), o.getAgreedPrice(), o.getPriceTitle(),
+                o.getArtist() == null ? null : o.getArtist().getId(),
+                o.getArtist() == null ? "Не назначен" : o.getArtist().getDisplayName(), o.getCreatedAt(), o.getUpdatedAt());
         }
     }
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
     public OrderResponse create(@Valid @RequestBody CreateOrderRequest request, Authentication auth) {
         AppUser client = currentUser(auth);
         if (client.getRole() != UserRole.CLIENT) throw new AccessDeniedException("Only clients can create orders.");
+        AppUser artist = users.findById(request.artistId()).filter(u -> u.getRole() == UserRole.ARTIST)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected artist does not exist."));
         BigDecimal agreedPrice = null;
         String priceTitle = null;
         if (request.priceItemId() != null) {
@@ -60,7 +64,7 @@ public class OrderController {
             agreedPrice = item.getPrice();
             priceTitle = item.getTitle();
         }
-        CommissionOrder saved = orders.save(new CommissionOrder(client, request.title().trim(),
+        CommissionOrder saved = orders.save(new CommissionOrder(client, artist, request.title().trim(),
             request.orderType(), request.backgroundType(), request.description().trim(),
             request.characterDetails() == null ? null : request.characterDetails().trim(), agreedPrice, priceTitle));
         notifications.notifyNewOrder(saved);
@@ -70,7 +74,7 @@ public class OrderController {
     public List<OrderResponse> list(Authentication auth) {
         AppUser user = currentUser(auth);
         List<CommissionOrder> result = user.getRole() == UserRole.ARTIST
-            ? orders.findAllByOrderByCreatedAtDesc()
+            ? orders.findAllByArtist_IdOrderByCreatedAtDesc(user.getId())
             : orders.findAllByClient_EmailIgnoreCaseOrderByCreatedAtDesc(user.getEmail());
         return result.stream().map(OrderResponse::from).toList();
     }
@@ -85,6 +89,8 @@ public class OrderController {
         AppUser user = currentUser(auth);
         if (user.getRole() != UserRole.ARTIST) throw new AccessDeniedException("Only artist can change status.");
         CommissionOrder order = findOrder(id);
+        if (order.getArtist() == null || !order.getArtist().getId().equals(user.getId()))
+            throw new AccessDeniedException("This order is assigned to another artist.");
         OrderStatus previous = order.getStatus();
         if (previous == request.status()) return OrderResponse.from(order);
         if (previous == OrderStatus.COMPLETED || previous == OrderStatus.CANCELLED)
@@ -106,6 +112,8 @@ public class OrderController {
             new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
     }
     private void ensureCanView(AppUser user, CommissionOrder order) {
+        if (user.getRole() == UserRole.ARTIST && (order.getArtist() == null || !order.getArtist().getId().equals(user.getId())))
+            throw new AccessDeniedException("This order is assigned to another artist.");
         if (user.getRole() != UserRole.ARTIST && !order.getClient().getId().equals(user.getId()))
             throw new AccessDeniedException("You cannot view this order.");
     }
