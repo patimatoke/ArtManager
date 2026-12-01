@@ -3,6 +3,7 @@ package com.artmanager.server.order;
 import com.artmanager.server.user.AppUser;
 import com.artmanager.server.user.UserRepository;
 import com.artmanager.server.user.UserRole;
+import com.artmanager.server.notification.NotificationService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -22,10 +23,13 @@ public class OrderCollaborationController {
     private final UserRepository users;
     private final OrderMessageRepository messages;
     private final OrderStatusHistoryRepository history;
+    private final NotificationService notifications;
 
     public OrderCollaborationController(OrderRepository orders, UserRepository users,
-            OrderMessageRepository messages, OrderStatusHistoryRepository history) {
+            OrderMessageRepository messages, OrderStatusHistoryRepository history,
+            NotificationService notifications) {
         this.orders = orders; this.users = users; this.messages = messages; this.history = history;
+        this.notifications = notifications;
     }
 
     public record CreateMessageRequest(@NotNull OrderMessageType type,
@@ -61,8 +65,10 @@ public class OrderCollaborationController {
         if (request.type() == OrderMessageType.REVISION_REQUEST && user.getRole() != UserRole.CLIENT) {
             throw new AccessDeniedException("Only the client can request revisions.");
         }
-        OrderMessage saved = messages.save(new OrderMessage(findOrder(orderId), user,
+        CommissionOrder order = findOrder(orderId);
+        OrderMessage saved = messages.save(new OrderMessage(order, user,
             request.type(), request.body().trim()));
+        notifications.notifyNewMessage(order, user, request.type());
         return MessageResponse.from(saved);
     }
 

@@ -3,6 +3,7 @@ package com.artmanager.server.order;
 import com.artmanager.server.user.AppUser;
 import com.artmanager.server.user.UserRepository;
 import com.artmanager.server.user.UserRole;
+import com.artmanager.server.notification.NotificationService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -23,10 +24,12 @@ public class OrderController {
     private final UserRepository users;
     private final OrderStatusHistoryRepository history;
     private final PriceItemRepository prices;
+    private final NotificationService notifications;
 
     public OrderController(OrderRepository orders, UserRepository users, OrderStatusHistoryRepository history,
-                           PriceItemRepository prices) {
+                           PriceItemRepository prices, NotificationService notifications) {
         this.orders = orders; this.users = users; this.history = history; this.prices = prices;
+        this.notifications = notifications;
     }
     public record CreateOrderRequest(@NotBlank @Size(max = 120) String title,
         @NotNull OrderType orderType, @NotNull BackgroundType backgroundType,
@@ -57,9 +60,11 @@ public class OrderController {
             agreedPrice = item.getPrice();
             priceTitle = item.getTitle();
         }
-        return OrderResponse.from(orders.save(new CommissionOrder(client, request.title().trim(),
+        CommissionOrder saved = orders.save(new CommissionOrder(client, request.title().trim(),
             request.orderType(), request.backgroundType(), request.description().trim(),
-            request.characterDetails() == null ? null : request.characterDetails().trim(), agreedPrice, priceTitle)));
+            request.characterDetails() == null ? null : request.characterDetails().trim(), agreedPrice, priceTitle));
+        notifications.notifyNewOrder(saved);
+        return OrderResponse.from(saved);
     }
     @GetMapping
     public List<OrderResponse> list(Authentication auth) {
@@ -89,6 +94,7 @@ public class OrderController {
         order.setStatus(request.status());
         CommissionOrder saved = orders.save(order);
         history.save(new OrderStatusHistory(saved, user, previous, request.status()));
+        notifications.notifyStatusChanged(saved, request.status());
         return OrderResponse.from(saved);
     }
     private AppUser currentUser(Authentication auth) {

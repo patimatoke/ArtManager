@@ -30,6 +30,8 @@ public class ArtManagerApp extends Application {
     private TextField orderSearch;
     private ComboBox<String> orderStatusFilter;
     private ComboBox<String> orderSort;
+    private VBox dashboardDetails;
+    private Button notificationsButton;
 
     @Override public void start(Stage stage) {
         this.stage = stage;
@@ -89,8 +91,10 @@ public class ArtManagerApp extends Application {
         heading.setStyle("-fx-font-size:25px;-fx-font-weight:bold;-fx-text-fill:#563d52;");
         Label userLabel = new Label(currentUser.get("displayName") + " · " + currentUser.get("role"));
         Button logout = new Button("Выйти");
-        logout.setOnAction(e -> { api.clearAccessToken(); currentUser=null; selectedOrderId=null; showAuth(); });
-        HBox top = new HBox(15,heading,new Region(),userLabel,logout);
+        logout.setOnAction(e -> { api.clearAccessToken(); currentUser=null; selectedOrderId=null; dashboardDetails=null; showAuth(); });
+        Button notifications = new Button("Уведомления");
+        notifications.setOnAction(e -> { if (dashboardDetails != null) showNotifications(dashboardDetails, notifications); });
+        HBox top = new HBox(15,heading,new Region(),userLabel,notifications,logout);
         top.getStyleClass().add("topbar");
         top.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(top.getChildren().get(1),Priority.ALWAYS);
@@ -104,6 +108,9 @@ public class ArtManagerApp extends Application {
             }
         });
         VBox details = new VBox(10);
+        dashboardDetails = details;
+        notificationsButton = notifications;
+        refreshNotificationCount(notifications);
         orderSearch = field("Название, клиент или номер заказа");
         orderStatusFilter = new ComboBox<>();
         orderStatusFilter.getItems().addAll("Все статусы", "NEW", "ACCEPTED", "IN_PROGRESS",
@@ -227,7 +234,7 @@ public class ArtManagerApp extends Application {
         Button send=new Button("Отправить");
         send.setOnAction(e -> runAsync(() -> api.post("/api/orders/"+selectedOrderId+"/messages",
             Map.of("type",messageType.getValue(),"body",messageText.getText())),
-            r -> { messageText.clear(); loadMessages(selectedOrderId,messagesBox); },status));
+            r -> { messageText.clear(); loadMessages(selectedOrderId,messagesBox); refreshNotificationCount(notificationsButton); },status));
         Button attach=new Button("Прикрепить референс");
         attach.setOnAction(e -> {
             FileChooser chooser=new FileChooser(); chooser.setTitle("Выберите изображение");
@@ -249,7 +256,7 @@ public class ArtManagerApp extends Application {
             newStatus.setValue("ACCEPTED");
             Button update=new Button("Изменить статус");
             update.setOnAction(e -> runAsync(() -> api.patch("/api/orders/"+selectedOrderId+"/status",
-                Map.of("status",newStatus.getValue())),r->{status.setText("Статус обновлён.");},status));
+                Map.of("status",newStatus.getValue())),r->{status.setText("Статус обновлён."); refreshNotificationCount(notificationsButton);},status));
             controls.getChildren().addAll(newStatus,update);
         }
         details.getChildren().setAll(title,data,new Label("Переписка"),messageScroll,messageType,messageText,send,
@@ -353,6 +360,64 @@ public class ArtManagerApp extends Application {
         clear.setOnAction(e->reset.run());
         details.getChildren().setAll(heading,items,title,new Label("Тип работы"),type,new Label("Фон"),background,
             price,description,new HBox(8,save,remove,clear),feedback);refresh.run();
+    }
+
+
+    private void refreshNotificationCount(Button button) {
+        if (button == null || !api.isSignedIn()) return;
+        runAsync(() -> api.getObject("/api/notifications/unread-count"),
+            result -> {
+                Object raw = result.get("count");
+                long count = raw instanceof Number ? ((Number) raw).longValue() : 0;
+                button.setText(count > 0 ? "Уведомления · " + count : "Уведомления");
+            }, status);
+    }
+
+    private void showNotifications(VBox details, Button button) {
+        Label heading = new Label("Центр уведомлений");
+        heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
+        ListView<Map<String,Object>> items = new ListView<>();
+        items.setPrefHeight(390);
+        items.setCellFactory(view -> new ListCell<>() {
+            @Override protected void updateItem(Map<String,Object> item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    setStyle("");
+                } else {
+                    String marker = Boolean.TRUE.equals(item.get("read")) ? "○ " : "● ";
+                    setText(marker + item.get("title") + "\\n" + item.get("body") +
+                        "\\n" + item.get("createdAt"));
+                    setStyle(Boolean.TRUE.equals(item.get("read"))
+                        ? "-fx-text-fill:#9a9096;" : "-fx-text-fill:#ded5d9;-fx-font-weight:bold;");
+                }
+            }
+        });
+        Label feedback = new Label();
+        Button refresh = new Button("Обновить");
+        Button markRead = new Button("Отметить прочитанным");
+        Button markAll = new Button("Прочитать всё");
+        Runnable reload = () -> runAsync(
+            () -> mapper.readValue(api.get("/api/notifications"), new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> {
+                items.getItems().setAll(rows);
+                if (rows.isEmpty()) feedback.setText("Уведомлений пока нет.");
+                else feedback.setText("Всего уведомлений: " + rows.size());
+                refreshNotificationCount(button);
+            }, feedback);
+        refresh.setOnAction(e -> reload.run());
+        markRead.setOnAction(e -> {
+            Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
+            if (selected == null) { feedback.setText("Выберите уведомление."); return; }
+            Long id = ((Number) selected.get("id")).longValue();
+            runAsync(() -> { api.patch("/api/notifications/" + id + "/read", Map.of()); return true; },
+                result -> reload.run(), feedback);
+        });
+        markAll.setOnAction(e -> runAsync(
+            () -> { api.post("/api/notifications/read-all", Map.of()); return true; },
+            result -> reload.run(), feedback));
+        details.getChildren().setAll(heading, items, new HBox(8, refresh, markRead, markAll), feedback);
+        reload.run();
     }
 
     private void loadMessages(Long id,VBox box) {
