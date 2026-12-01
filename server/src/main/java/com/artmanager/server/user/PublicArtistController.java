@@ -35,12 +35,19 @@ public class PublicArtistController {
             String contentType, java.time.Instant createdAt) {}
     public record ArtistProfile(Long id, String displayName, String bio, String contactInfo,
             boolean avatarAvailable, List<ArtistArtwork> gallery, double averageRating, long reviewCount) {}
+    public record ArtistReviewView(Long id, String clientName, String orderTitle, Integer rating,
+            String comment, java.time.Instant createdAt) {}
 
     @GetMapping
     public List<ArtistCard> list() {
         return users.findAllByRole(UserRole.ARTIST).stream()
-            .map(a -> new ArtistCard(a.getId(), a.getDisplayName(), a.getBio(),
-                a.getAvatarStoredFilename() != null)).toList();
+            .map(a -> {
+                List<ArtistReview> rows = reviews.findAllByArtist_IdOrderByCreatedAtDesc(a.getId());
+                double average = rows.isEmpty() ? 0.0 : rows.stream()
+                    .mapToInt(ArtistReview::getRating).average().orElse(0.0);
+                return new ArtistCard(a.getId(), a.getDisplayName(), a.getBio(),
+                    a.getAvatarStoredFilename() != null, average, rows.size());
+            }).toList();
     }
     @GetMapping("/{id}")
     public ArtistProfile profile(@PathVariable Long id) {
@@ -48,8 +55,11 @@ public class PublicArtistController {
         List<ArtistArtwork> gallery = artworks.findAllByArtist_IdOrderByCreatedAtDesc(id).stream()
             .map(w -> new ArtistArtwork(w.getId(), w.getTitle(), w.getDescription(),
                 w.getOriginalFilename(), w.getContentType(), w.getCreatedAt())).toList();
+        List<ArtistReview> rows = reviews.findAllByArtist_IdOrderByCreatedAtDesc(id);
+        double average = rows.isEmpty() ? 0.0 : rows.stream()
+            .mapToInt(ArtistReview::getRating).average().orElse(0.0);
         return new ArtistProfile(a.getId(), a.getDisplayName(), a.getBio(), a.getContactInfo(),
-            a.getAvatarStoredFilename() != null, gallery);
+            a.getAvatarStoredFilename() != null, gallery, average, rows.size());
     }
 
     @GetMapping("/{id}/reviews")
