@@ -98,7 +98,9 @@ public class ArtManagerApp extends Application {
         if ("CLIENT".equals(currentUser.get("role"))) {
             Button create = new Button("＋ Новый заказ");
             create.setOnAction(e -> showCreateOrder(ordersList,details));
-            HBox actions = new HBox(10,refresh,create);
+            Button gallery = new Button("Галерея");
+            gallery.setOnAction(e -> showGallery(details));
+            HBox actions = new HBox(10,refresh,create,gallery);
             VBox left = new VBox(10,actions,ordersList); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
@@ -107,7 +109,9 @@ public class ArtManagerApp extends Application {
         } else {
             Button managePrices = new Button("Прайс-лист");
             managePrices.setOnAction(e -> showPriceManager(details));
-            VBox left = new VBox(10,refresh,managePrices,ordersList); VBox.setVgrow(ordersList,Priority.ALWAYS);
+            Button gallery = new Button("Галерея");
+            gallery.setOnAction(e -> showGallery(details));
+            VBox left = new VBox(10,refresh,managePrices,gallery,ordersList); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
             root.setLeft(left); BorderPane.setMargin(left,new Insets(12,10,15,18)); root.setCenter(details);
@@ -194,6 +198,72 @@ public class ArtManagerApp extends Application {
         details.getChildren().setAll(title,data,new Label("Переписка"),messageScroll,messageType,messageText,send,
             attach,refreshRefs,refsBox,history,historyBox,controls,status);
         loadMessages(selectedOrderId,messagesBox); loadReferences(selectedOrderId,refsBox);
+    }
+
+
+    private void showGallery(VBox details) {
+        Label heading = new Label("Галерея работ");
+        heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;-fx-text-fill:#563d52;");
+        ListView<Map<String,Object>> items = new ListView<>();
+        items.setPrefHeight(300);
+        items.setCellFactory(v -> new ListCell<>() {
+            @Override protected void updateItem(Map<String,Object> item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) setText(null);
+                else setText(item.get("title") + " · " + item.get("artistName") +
+                    (item.get("description") == null ? "" : "\\n" + item.get("description")));
+            }
+        });
+        Label feedback = new Label();
+        Button refresh = new Button("Обновить галерею");
+        Button open = new Button("Открыть работу");
+        Button remove = new Button("Удалить мою работу");
+        TextField title = field("Название работы");
+        TextArea description = new TextArea();
+        description.setPromptText("Короткое описание (необязательно)");
+        description.setPrefRowCount(2);
+        Button publish = new Button("Опубликовать работу");
+        boolean artist = "ARTIST".equals(currentUser.get("role"));
+        Runnable reload = () -> runAsync(
+            () -> mapper.readValue(api.get("/api/gallery"), new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> items.getItems().setAll(rows), feedback);
+        refresh.setOnAction(e -> reload.run());
+        open.setOnAction(e -> {
+            Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
+            if (selected == null) { feedback.setText("Сначала выберите работу."); return; }
+            Long id = ((Number) selected.get("id")).longValue();
+            String filename = String.valueOf(selected.get("filename"));
+            runAsync(() -> api.getBytes("/api/gallery/" + id + "/file"),
+                bytes -> showReferencePreview(filename, bytes), feedback);
+        });
+        if (artist) {
+            publish.setOnAction(e -> {
+                if (title.getText().isBlank()) { feedback.setText("Введите название работы."); return; }
+                FileChooser chooser = new FileChooser();
+                chooser.setTitle("Выберите готовую работу");
+                chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Изображения", "*.png", "*.jpg", "*.jpeg", "*.webp"));
+                File file = chooser.showOpenDialog(stage);
+                if (file == null) return;
+                Map<String,String> fields = new LinkedHashMap<>();
+                fields.put("title", title.getText().trim());
+                fields.put("description", description.getText().trim());
+                runAsync(() -> { api.upload("/api/gallery", file.toPath(), fields); return true; },
+                    result -> { title.clear(); description.clear(); feedback.setText("Работа опубликована."); reload.run(); },
+                    feedback);
+            });
+            remove.setOnAction(e -> {
+                Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
+                if (selected == null) { feedback.setText("Выберите свою работу."); return; }
+                Long id = ((Number) selected.get("id")).longValue();
+                runAsync(() -> { api.delete("/api/gallery/" + id); return true; },
+                    result -> { feedback.setText("Работа удалена."); reload.run(); }, feedback);
+            });
+        }
+        VBox content = new VBox(10, heading, items, new HBox(8, refresh, open));
+        if (artist) content.getChildren().addAll(new Label("Добавить работу в портфолио"), title, description, publish, remove);
+        content.getChildren().add(feedback);
+        details.getChildren().setAll(content);
+        reload.run();
     }
 
     private void showPriceManager(VBox details) {

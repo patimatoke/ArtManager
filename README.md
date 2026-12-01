@@ -96,6 +96,16 @@ change prices already attached to existing orders.
 - Clients can submit `REVISION_REQUEST`; both participants can add `COMMENT`.
 - `GET /api/orders/{id}/history` — view status change history.
 
+## Artist gallery
+
+- `GET /api/gallery` — view published artworks (signed-in users).
+- `POST /api/gallery` — publish an artwork (artist only; multipart fields `file`, `title`, optional `description`).
+- `GET /api/gallery/{id}/file` — view an artwork image (signed-in users).
+- `DELETE /api/gallery/{id}` — remove your own artwork (artist only).
+- Allowed formats: JPEG, PNG, WebP; maximum 10 MB per image.
+
+The desktop app has a Gallery section for both roles. Artists can publish and remove their own works; clients can browse and open published images.
+
 ## Reference images
 - `POST /api/orders/{id}/references` — multipart upload, field name `file`.
 - `GET /api/orders/{id}/references` — list attached images.
@@ -106,7 +116,7 @@ change prices already attached to existing orders.
 ## Current limitations / before public launch
 This is an early working desktop MVP, not a finished public product. The JavaFX client supports
 account access, order creation and queue, order discussion, revision requests, reference uploads
-and previews, status history, and artist-managed pricing. Android client, production hosting,
+and previews, status history, artist-managed pricing, and a shared artist gallery. Android client, production hosting,
 cloud object storage, database migrations, automated integration tests, rate limiting,
 email verification, password reset, refresh tokens, encrypted persistent token storage,
 malware/image-content scanning, and formal status-transition rules remain future work.
