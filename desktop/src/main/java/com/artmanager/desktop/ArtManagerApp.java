@@ -1,76 +1,214 @@
 package com.artmanager.desktop;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.concurrent.Task;
 import javafx.geometry.*;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
+import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import java.io.File;
+import java.util.*;
 
 public class ArtManagerApp extends Application {
     private final ApiClient api = new ApiClient();
-    private final Label message = new Label();
+    private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+    private Stage stage;
+    private Map<String,Object> currentUser;
+    private Long selectedOrderId;
+    private Map<String,Object> selectedOrder;
+    private final Label status = new Label();
 
-    @Override
-    public void start(Stage stage) {
-        Label title = new Label("ArtManager");
-        title.setStyle("-fx-font-size:30px;-fx-font-weight:bold;-fx-text-fill:#563d52;");
-        TextField name = new TextField();
-        name.setPromptText("Name (for registration)");
-        TextField email = new TextField();
-        email.setPromptText("Email");
-        PasswordField password = new PasswordField();
-        password.setPromptText("Password (8+ characters)");
-        ComboBox<String> role = new ComboBox<>();
-        role.getItems().addAll("Client", "Artist");
-        role.setValue("Client");
-
-        Button register = new Button("Create account");
-        Button login = new Button("Sign in");
-        register.setMaxWidth(Double.MAX_VALUE);
-        login.setMaxWidth(Double.MAX_VALUE);
-        register.setOnAction(e -> {
-            String json = "{\"displayName\":\"" + escape(name.getText()) + "\",\"email\":\"" + escape(email.getText())
-                + "\",\"password\":\"" + escape(password.getText()) + "\",\"role\":\""
-                + (role.getValue().equals("Artist") ? "ARTIST" : "CLIENT") + "\"}";
-            send("/api/auth/register", json);
-        });
-        login.setOnAction(e -> send("/api/auth/login",
-            "{\"email\":\"" + escape(email.getText()) + "\",\"password\":\"" + escape(password.getText()) + "\"}"));
-
-        VBox card = new VBox(12, title, new Label("A creative space for artists and clients"),
-            name, email, password, new Label("I am joining as"), role, register, login, message);
-        card.setPadding(new Insets(28));
-        card.setMaxWidth(380);
-        StackPane root = new StackPane(card);
-        root.setPadding(new Insets(24));
-        root.setStyle("-fx-background-color:linear-gradient(to bottom right,#f8eef3,#eeeafa);");
+    @Override public void start(Stage stage) {
+        this.stage = stage;
         stage.setTitle("ArtManager");
-        stage.setMinWidth(520);
-        stage.setMinHeight(620);
-        stage.setScene(new Scene(root, 560, 650));
+        stage.setMinWidth(900); stage.setMinHeight(650);
+        showAuth();
         stage.show();
     }
 
-    private void send(String path, String json) {
-        try {
-            api.post(path, json);
-            message.setStyle("-fx-text-fill:#26734d;");
-            message.setText(path.endsWith("register")
-                ? "Account created. You are signed in."
-                : "Signed in successfully.");
-        } catch (Exception ex) {
-            message.setStyle("-fx-text-fill:#a32626;");
-            message.setText("Request failed. Check server and input. " + ex.getMessage());
+    private void showAuth() {
+        Label title = new Label("ArtManager");
+        title.setStyle("-fx-font-size:32px;-fx-font-weight:bold;-fx-text-fill:#563d52;");
+        TextField name = field("Имя (для регистрации)");
+        TextField email = field("Электронная почта");
+        PasswordField password = new PasswordField(); password.setPromptText("Пароль (не менее 8 символов)");
+        PasswordField invite = new PasswordField(); invite.setPromptText("Код приглашения художника (если есть)");
+        ComboBox<String> role = new ComboBox<>();
+        role.getItems().addAll("Клиент", "Художник"); role.setValue("Клиент");
+        role.setOnAction(e -> invite.setVisible(role.getValue().equals("Художник")));
+        invite.setVisible(false); invite.setManaged(false);
+        role.setOnAction(e -> { boolean artist=role.getValue().equals("Художник"); invite.setVisible(artist); invite.setManaged(artist); });
+        Label info = new Label("Войдите или создайте аккаунт");
+        Button register = new Button("Создать аккаунт");
+        Button login = new Button("Войти");
+        register.setMaxWidth(Double.MAX_VALUE); login.setMaxWidth(Double.MAX_VALUE);
+        register.setOnAction(e -> runAsync(() -> {
+            Map<String,Object> request = new LinkedHashMap<>();
+            request.put("displayName", name.getText()); request.put("email", email.getText());
+            request.put("password", password.getText());
+            request.put("role", role.getValue().equals("Художник") ? "ARTIST" : "CLIENT");
+            if (!invite.getText().isBlank()) request.put("artistRegistrationCode", invite.getText());
+            Map<String,Object> response=api.post("/api/auth/register", request);
+            return response;
+        }, response -> { acceptLogin(response); showDashboard(); }, info));
+        login.setOnAction(e -> runAsync(() -> api.post("/api/auth/login",
+            Map.of("email",email.getText(),"password",password.getText())),
+            response -> { acceptLogin(response); showDashboard(); }, info));
+        VBox card = new VBox(13,title,new Label("Творческое пространство для художников и клиентов"),
+            name,email,password,role,invite,register,login,info);
+        card.setPadding(new Insets(30)); card.setMaxWidth(400);
+        StackPane root = new StackPane(card); root.setPadding(new Insets(25));
+        root.setStyle("-fx-background-color:linear-gradient(to bottom right,#f8eef3,#eeeafa);");
+        stage.setScene(new Scene(root,900,650));
+    }
+
+    private void acceptLogin(Map<String,Object> response) {
+        api.setAccessToken(String.valueOf(response.get("token")));
+        currentUser = (Map<String,Object>) response.get("user");
+    }
+
+    private void showDashboard() {
+        Label heading = new Label("ArtManager");
+        heading.setStyle("-fx-font-size:25px;-fx-font-weight:bold;-fx-text-fill:#563d52;");
+        Label userLabel = new Label(currentUser.get("displayName") + " · " + currentUser.get("role"));
+        Button logout = new Button("Выйти");
+        logout.setOnAction(e -> { api.clearAccessToken(); currentUser=null; selectedOrderId=null; showAuth(); });
+        HBox top = new HBox(15,heading,new Region(),userLabel,logout); HBox.setHgrow(top.getChildren().get(1),Priority.ALWAYS);
+        ListView<Map<String,Object>> ordersList = new ListView<>();
+        ordersList.setPrefWidth(330);
+        ordersList.setCellFactory(v -> new ListCell<>() {
+            @Override protected void updateItem(Map<String,Object> item, boolean empty) {
+                super.updateItem(item,empty);
+                if (empty || item==null) setText(null);
+                else setText("#"+item.get("id")+" · "+item.get("title")+"\n"+item.get("status")+" · "+item.get("clientName"));
+            }
+        });
+        VBox details = new VBox(10);
+        Button refresh = new Button("Обновить список");
+        refresh.setOnAction(e -> loadOrders(ordersList,details));
+        if ("CLIENT".equals(currentUser.get("role"))) {
+            Button create = new Button("＋ Новый заказ");
+            create.setOnAction(e -> showCreateOrder(ordersList,details));
+            HBox actions = new HBox(10,refresh,create);
+            VBox left = new VBox(10,actions,ordersList); VBox.setVgrow(ordersList,Priority.ALWAYS);
+            ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
+            BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
+            root.setLeft(left); BorderPane.setMargin(left,new Insets(12,10,15,18)); root.setCenter(details);
+            BorderPane.setMargin(details,new Insets(15,18,15,10)); stage.setScene(new Scene(root,1050,720));
+        } else {
+            VBox left = new VBox(10,refresh,ordersList); VBox.setVgrow(ordersList,Priority.ALWAYS);
+            ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
+            BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
+            root.setLeft(left); BorderPane.setMargin(left,new Insets(12,10,15,18)); root.setCenter(details);
+            BorderPane.setMargin(details,new Insets(15,18,15,10)); stage.setScene(new Scene(root,1050,720));
         }
+        loadOrders(ordersList,details);
     }
 
-    private static String escape(String value) {
-        if (value == null) return "";
-        return value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "").replace("\r", "");
+    private void loadOrders(ListView<Map<String,Object>> list, VBox details) {
+        runAsync(() -> mapper.readValue(api.get("/api/orders"), new TypeReference<List<Map<String,Object>>>(){}),
+            result -> { list.getItems().setAll(result); if(result.isEmpty()) details.getChildren().setAll(new Label("Пока заказов нет.")); },
+            status);
     }
 
-    public static void main(String[] args) {
-        launch(args);
+    private void showCreateOrder(ListView<Map<String,Object>> list, VBox details) {
+        TextField title=field("Название заказа");
+        ComboBox<String> type=new ComboBox<>(); type.getItems().addAll("SKETCH","LINEART","FULL_COLOR","FULL_ILLUSTRATION"); type.setValue("FULL_COLOR");
+        ComboBox<String> background=new ComboBox<>(); background.getItems().addAll("NONE","DETAILED"); background.setValue("NONE");
+        TextArea description=new TextArea(); description.setPromptText("Опишите желаемый рисунок"); description.setPrefRowCount(5);
+        TextArea character=new TextArea(); character.setPromptText("Описание персонажа (необязательно)"); character.setPrefRowCount(3);
+        Button save=new Button("Отправить заказ"); Label feedback=new Label();
+        save.setOnAction(e -> runAsync(() -> api.post("/api/orders",Map.of(
+            "title",title.getText(),"orderType",type.getValue(),"backgroundType",background.getValue(),
+            "description",description.getText(),"characterDetails",character.getText())),
+            response -> { feedback.setText("Заказ создан!"); loadOrders(list,details); },feedback));
+        details.getChildren().setAll(new Label("Новый заказ"),title,new Label("Тип работы"),type,
+            new Label("Фон"),background,description,character,save,feedback);
     }
+
+    private void showOrder(Map<String,Object> order, VBox details) {
+        selectedOrder=order; selectedOrderId=((Number)order.get("id")).longValue();
+        Label title=new Label("#"+selectedOrderId+" · "+order.get("title"));
+        title.setStyle("-fx-font-size:21px;-fx-font-weight:bold;");
+        Label data=new Label("Клиент: "+order.get("clientName")+"\nТип: "+order.get("orderType")+
+            "\nФон: "+order.get("backgroundType")+"\nСтатус: "+order.get("status")+
+            "\nОписание: "+order.get("description")+"\nПерсонаж: "+order.get("characterDetails"));
+        data.setWrapText(true);
+        VBox messagesBox=new VBox(6); ScrollPane messageScroll=new ScrollPane(messagesBox);
+        messageScroll.setFitToWidth(true); messageScroll.setPrefHeight(180);
+        TextArea messageText=new TextArea(); messageText.setPromptText("Напишите сообщение..."); messageText.setPrefRowCount(2);
+        ComboBox<String> messageType=new ComboBox<>(); messageType.getItems().addAll("COMMENT","REVISION_REQUEST"); messageType.setValue("COMMENT");
+        if ("ARTIST".equals(currentUser.get("role"))) messageType.getItems().remove("REVISION_REQUEST");
+        Button send=new Button("Отправить");
+        send.setOnAction(e -> runAsync(() -> api.post("/api/orders/"+selectedOrderId+"/messages",
+            Map.of("type",messageType.getValue(),"body",messageText.getText())),
+            r -> { messageText.clear(); loadMessages(selectedOrderId,messagesBox); },status));
+        Button attach=new Button("Прикрепить референс");
+        attach.setOnAction(e -> {
+            FileChooser chooser=new FileChooser(); chooser.setTitle("Выберите изображение");
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Изображения","*.png","*.jpg","*.jpeg","*.webp"));
+            File file=chooser.showOpenDialog(stage);
+            if(file!=null) runAsync(() -> { api.upload("/api/orders/"+selectedOrderId+"/references",file.toPath()); return true; },
+                r -> status.setText("Референс прикреплён."),status);
+        });
+        VBox refsBox=new VBox(4);
+        Button refreshRefs=new Button("Показать референсы");
+        refreshRefs.setOnAction(e -> loadReferences(selectedOrderId,refsBox));
+        VBox historyBox=new VBox(4);
+        Button history=new Button("История статусов");
+        history.setOnAction(e -> loadHistory(selectedOrderId,historyBox));
+        VBox controls=new VBox(6);
+        if ("ARTIST".equals(currentUser.get("role"))) {
+            ComboBox<String> newStatus=new ComboBox<>();
+            newStatus.getItems().addAll("ACCEPTED","IN_PROGRESS","WAITING_FOR_CLIENT","COMPLETED","CANCELLED");
+            newStatus.setValue("ACCEPTED");
+            Button update=new Button("Изменить статус");
+            update.setOnAction(e -> runAsync(() -> api.patch("/api/orders/"+selectedOrderId+"/status",
+                Map.of("status",newStatus.getValue())),r->{status.setText("Статус обновлён.");},status));
+            controls.getChildren().addAll(newStatus,update);
+        }
+        details.getChildren().setAll(title,data,new Label("Переписка"),messageScroll,messageType,messageText,send,
+            attach,refreshRefs,refsBox,history,historyBox,controls,status);
+        loadMessages(selectedOrderId,messagesBox); loadReferences(selectedOrderId,refsBox);
+    }
+
+    private void loadMessages(Long id,VBox box) {
+        runAsync(() -> mapper.readValue(api.get("/api/orders/"+id+"/messages"),new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> { box.getChildren().clear(); for(Map<String,Object> m:rows) {
+                Label l=new Label(m.get("authorName")+" ["+m.get("type")+"] · "+m.get("body"));
+                l.setWrapText(true); l.setStyle("-fx-background-color:#f4edf3;-fx-padding:7;-fx-background-radius:6;");
+                box.getChildren().add(l);
+            }},status);
+    }
+    private void loadReferences(Long id,VBox box) {
+        runAsync(() -> mapper.readValue(api.get("/api/orders/"+id+"/references"),new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> { box.getChildren().clear(); for(Map<String,Object> r:rows) box.getChildren().add(
+                new Label(r.get("filename")+" · "+r.get("sizeBytes")+" bytes · ID "+r.get("id"))); },status);
+    }
+    private void loadHistory(Long id,VBox box) {
+        runAsync(() -> mapper.readValue(api.get("/api/orders/"+id+"/history"),new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> { box.getChildren().clear(); for(Map<String,Object> h:rows) box.getChildren().add(
+                new Label(h.get("changedBy")+": "+h.get("previousStatus")+" → "+h.get("newStatus")+" · "+h.get("createdAt"))); },status);
+    }
+
+    private void runAsync(Work work, java.util.function.Consumer<Map<String,Object>> success, Label feedback) {
+        runAsync(() -> work.run(), value -> success.accept((Map<String,Object>)value), feedback);
+    }
+    private <T> void runAsync(CallableTask<T> work, java.util.function.Consumer<T> success, Label feedback) {
+        feedback.setText("Загрузка...");
+        Task<T> task=new Task<>() { @Override protected T call() throws Exception { return work.run(); } };
+        task.setOnSucceeded(e -> success.accept(task.getValue()));
+        task.setOnFailed(e -> feedback.setText("Ошибка: "+task.getException().getMessage()));
+        Thread thread=new Thread(task,"artmanager-api"); thread.setDaemon(true); thread.start();
+    }
+    private TextField field(String prompt) { TextField f=new TextField(); f.setPromptText(prompt); return f; }
+    @FunctionalInterface private interface CallableTask<T> { T run() throws Exception; }
+    @FunctionalInterface private interface Work { Object run() throws Exception; }
+
+    public static void main(String[] args) { launch(args); }
 }
