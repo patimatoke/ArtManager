@@ -111,8 +111,28 @@ public class ArtManagerApp extends Application {
         ordersList.setCellFactory(v -> new ListCell<>() {
             @Override protected void updateItem(Map<String,Object> item, boolean empty) {
                 super.updateItem(item,empty);
-                if (empty || item==null) setText(null);
-                else setText("#"+item.get("id")+" · "+item.get("title")+"\n"+item.get("status")+" · "+item.get("clientName"));
+                setText(null);
+                if (empty || item == null) { setGraphic(null); return; }
+                Label orderTitle = new Label("#" + item.get("id") + " · " + item.get("title"));
+                orderTitle.setWrapText(true);
+                orderTitle.setStyle("-fx-text-fill:#e4dbe0;-fx-font-size:13px;-fx-font-weight:bold;");
+                Label statusChip = new Label(orderStatusText(String.valueOf(item.get("status"))));
+                statusChip.setStyle(orderStatusStyle(String.valueOf(item.get("status"))));
+                Label priorityChip = new Label("Приоритет " + item.getOrDefault("priority",3) + "/5");
+                priorityChip.setStyle("-fx-text-fill:#c4a6b2;-fx-font-size:10px;-fx-background-color:#35212a;-fx-background-radius:10;-fx-padding:3 7 3 7;");
+                HBox chips = new HBox(6,statusChip,priorityChip);
+                String counterpart = "ARTIST".equals(currentUser.get("role"))
+                    ? "Клиент: " + Objects.toString(item.get("clientName"), "—")
+                    : "Художник: " + Objects.toString(item.get("artistName"), "Не назначен");
+                Label person = new Label(counterpart);
+                person.setStyle("-fx-text-fill:#a994a0;-fx-font-size:11px;");
+                String due = item.get("dueDate") == null ? "Срок не назначен" : "Срок: " + item.get("dueDate");
+                Label deadline = new Label(due);
+                deadline.setStyle("-fx-text-fill:" + (item.get("dueDate") != null && isOverdue(item) && isActive(item) ? "#d29aa5" : "#81747b") + ";-fx-font-size:10px;");
+                VBox card = new VBox(6,orderTitle,chips,person,deadline);
+                card.setPadding(new Insets(10,9,10,9));
+                card.setStyle("-fx-background-color:#1d191e;-fx-background-radius:10;-fx-border-color:#40313a;-fx-border-radius:10;");
+                setGraphic(card);
             }
         });
         VBox details = new VBox(10);
@@ -421,14 +441,50 @@ public class ArtManagerApp extends Application {
             new Label("Художник"),artistChoice,new Label("Фон"),background,new Label("Стоимость"),priceChoice,priceInfo,description,character,save,feedback);
     }
 
+    private String orderStatusText(String status) {
+        return switch (status) {
+            case "NEW" -> "Новый";
+            case "ACCEPTED" -> "Принят";
+            case "IN_PROGRESS" -> "В работе";
+            case "WAITING_FOR_CLIENT" -> "Ждём клиента";
+            case "COMPLETED" -> "Завершён";
+            case "CANCELLED" -> "Отменён";
+            default -> status;
+        };
+    }
+
+    private String orderStatusStyle(String status) {
+        String background = switch (status) {
+            case "NEW" -> "#3b3038";
+            case "ACCEPTED" -> "#3b3038";
+            case "IN_PROGRESS" -> "#482b36";
+            case "WAITING_FOR_CLIENT" -> "#493b2d";
+            case "COMPLETED" -> "#293b32";
+            case "CANCELLED" -> "#3b292d";
+            default -> "#35212a";
+        };
+        return "-fx-background-color:" + background + ";-fx-text-fill:#e0d6da;-fx-font-size:10px;-fx-background-radius:10;-fx-padding:4 8 4 8;-fx-font-weight:bold;";
+    }
+
     private void showOrder(Map<String,Object> order, VBox details) {
         selectedOrder=order; selectedOrderId=((Number)order.get("id")).longValue();
         Label title=new Label("#"+selectedOrderId+" · "+order.get("title"));
-        title.setStyle("-fx-font-size:21px;-fx-font-weight:bold;");
-        Label data=new Label("Клиент: "+order.get("clientName")+"\nТип: "+order.get("orderType")+
-            "\nФон: "+order.get("backgroundType")+"\nСтоимость: "+(order.get("agreedPrice")==null?"не указана":order.get("agreedPrice")+" ₽")+"\nСтатус: "+order.get("status")+"\nПриоритет: "+order.getOrDefault("priority",3)+"/5\nСрок: "+(order.get("dueDate")==null?"не установлен":order.get("dueDate"))+
-            "\nОписание: "+order.get("description")+"\nПерсонаж: "+order.get("characterDetails"));
+        title.setStyle("-fx-font-size:23px;-fx-font-weight:bold;-fx-text-fill:#e4dbe0;");
+        Label statusChip = new Label(orderStatusText(String.valueOf(order.get("status"))));
+        statusChip.setStyle(orderStatusStyle(String.valueOf(order.get("status"))));
+        Label priorityChip = new Label("Приоритет " + order.getOrDefault("priority",3) + "/5");
+        priorityChip.setStyle("-fx-text-fill:#c4a6b2;-fx-background-color:#35212a;-fx-background-radius:10;-fx-padding:4 9 4 9;");
+        Label dueChip = new Label(order.get("dueDate") == null ? "Срок не установлен" :
+            (isActive(order) && isOverdue(order) ? "Просрочен · " : "Срок · ") + order.get("dueDate"));
+        dueChip.setStyle("-fx-text-fill:" + (isActive(order) && isOverdue(order) ? "#d29aa5" : "#b49aa5") +
+            ";-fx-background-color:#211b21;-fx-background-radius:10;-fx-padding:4 9 4 9;");
+        HBox orderMeta = new HBox(8,statusChip,priorityChip,dueChip);
+        Label data=new Label("Клиент: "+order.get("clientName")+"\nХудожник: "+Objects.toString(order.get("artistName"),"Не назначен")+
+            "\nТип: "+order.get("orderType")+"\nФон: "+order.get("backgroundType")+
+            "\nСтоимость: "+(order.get("agreedPrice")==null?"не указана":order.get("agreedPrice")+" ₽")+
+            "\nОписание: "+order.get("description")+"\nПерсонаж: "+Objects.toString(order.get("characterDetails"),"—"));
         data.setWrapText(true);
+        data.setStyle("-fx-text-fill:#cfc4ca;-fx-padding:10;-fx-background-color:#1d191e;-fx-background-radius:10;");
         VBox messagesBox=new VBox(6); ScrollPane messageScroll=new ScrollPane(messagesBox);
         messageScroll.setFitToWidth(true); messageScroll.setPrefHeight(180);
         TextArea messageText=new TextArea(); messageText.setPromptText("Напишите сообщение..."); messageText.setPrefRowCount(2);
@@ -552,7 +608,7 @@ public class ArtManagerApp extends Application {
             controls.getChildren().addAll(reviewHeading, rating, reviewComment, submitReview, reviewFeedback);
         }
 
-        details.getChildren().setAll(title,data,new Label("Переписка"),messageScroll,messageType,messageText,send,
+        details.getChildren().setAll(title,orderMeta,data,new Label("Переписка"),messageScroll,messageType,messageText,send,
             attach,refreshRefs,refsBox,new Label("Файлы переписки"),addAttachment,refreshAttachments,attachmentsBox,
             history,historyBox,controls,status);
         loadMessages(selectedOrderId,messagesBox); loadReferences(selectedOrderId,refsBox);
