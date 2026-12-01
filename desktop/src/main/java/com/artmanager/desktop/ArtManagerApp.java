@@ -12,6 +12,7 @@ import javafx.scene.layout.*;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.shape.Circle;
+import javafx.scene.chart.*;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import java.io.File;
@@ -153,7 +154,9 @@ public class ArtManagerApp extends Application {
             managePrices.setOnAction(e -> showPriceManager(details));
             Button gallery = new Button("Галерея");
             gallery.setOnAction(e -> showGallery(details));
-            VBox left = new VBox(14,refresh,overview,calendar,managePrices,gallery,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
+            Button finance = new Button("Финансы");
+            finance.setOnAction(e -> showFinance(details));
+            VBox left = new VBox(14,refresh,overview,calendar,managePrices,finance,gallery,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
             root.setLeft(left); BorderPane.setMargin(left,new Insets(12,10,15,18)); root.setCenter(details);
@@ -275,6 +278,46 @@ public class ArtManagerApp extends Application {
         catch (java.time.format.DateTimeParseException ex) { return null; }
     }
 
+    private void showFinance(VBox details) {
+        Label heading = new Label("Финансовый кабинет");
+        heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
+        Label feedback = new Label();
+        Button refresh = new Button("Обновить финансовые данные");
+        HBox first = new HBox(12), second = new HBox(12);
+        CategoryAxis xAxis = new CategoryAxis(); xAxis.setLabel("Месяц");
+        NumberAxis yAxis = new NumberAxis(); yAxis.setLabel("Получено, ₽");
+        BarChart<String, Number> chart = new BarChart<>(xAxis, yAxis);
+        chart.setTitle("Поступления за последние 6 месяцев"); chart.setLegendVisible(false); chart.setAnimated(false); chart.setPrefHeight(300);
+        ListView<Map<String,Object>> types = new ListView<>(); types.setPrefHeight(130);
+        types.setCellFactory(v -> new ListCell<>() { @Override protected void updateItem(Map<String,Object> item, boolean empty) { super.updateItem(item, empty); setText(empty || item == null ? null : item.get("orderType") + " · " + money(item.get("received")) + " ₽"); } });
+        ListView<Map<String,Object>> balances = new ListView<>(); balances.setPrefHeight(190);
+        balances.setCellFactory(v -> new ListCell<>() { @Override protected void updateItem(Map<String,Object> item, boolean empty) { super.updateItem(item, empty); if (empty || item == null) setText(null); else setText("#" + item.get("id") + " · " + item.get("title") + "\nКлиент: " + item.get("clientName") + " · " + item.get("status") + "\nОплачено: " + money(item.get("paidAmount")) + " ₽ из " + money(item.get("agreedPrice")) + " ₽ · Остаток: " + money(item.get("balance")) + " ₽"); } });
+        ListView<Map<String,Object>> payments = new ListView<>(); payments.setPrefHeight(190);
+        payments.setCellFactory(v -> new ListCell<>() { @Override protected void updateItem(Map<String,Object> item, boolean empty) { super.updateItem(item, empty); setText(empty || item == null ? null : money(item.get("amount")) + " ₽ · " + item.get("title") + " · " + item.get("clientName") + "\n" + item.get("paidAt")); } });
+        Runnable reload = () -> runAsync(() -> api.getObject("/api/finance"), data -> {
+            first.getChildren().setAll(metricCard("Получено за всё время", money(data.get("totalReceived")) + " ₽"), metricCard("Получено в этом месяце", money(data.get("monthReceived")) + " ₽"));
+            second.getChildren().setAll(metricCard("Ожидает оплаты", money(data.get("outstanding")) + " ₽"), metricCard("Заказов с долгом", String.valueOf(data.get("ordersWithBalance"))));
+            XYChart.Series<String,Number> series = new XYChart.Series<>();
+            for (Map<String,Object> point : (List<Map<String,Object>>) data.get("monthly")) series.getData().add(new XYChart.Data<>(String.valueOf(point.get("month")), number(point.get("received"))));
+            chart.getData().setAll(series);
+            types.getItems().setAll((List<Map<String,Object>>) data.get("byOrderType"));
+            balances.getItems().setAll((List<Map<String,Object>>) data.get("orders"));
+            payments.getItems().setAll((List<Map<String,Object>>) data.get("recentPayments"));
+            feedback.setText("Данные обновлены. Каждое поступление сохраняется в истории отдельно.");
+        }, feedback);
+        refresh.setOnAction(e -> reload.run());
+        details.getChildren().setAll(heading, refresh, first, second, chart, new Label("Доход по типам работ"), types, new Label("Заказы и ожидаемые оплаты"), balances, new Label("Последние поступления"), payments, feedback);
+        reload.run();
+    }
+
+    private VBox metricCard(String caption, String value) {
+        Label number = new Label(value); number.setStyle("-fx-font-size:27px;-fx-font-weight:bold;-fx-text-fill:#d8cfd2;");
+        Label name = new Label(caption); name.setStyle("-fx-text-fill:#b49aa5;");
+        VBox card = new VBox(7, number, name); card.setMinWidth(145); card.setPadding(new Insets(16));
+        card.setStyle("-fx-background-color:#1d191e;-fx-background-radius:10;"); return card;
+    }
+    private String money(Object value) { return number(value).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString(); }
+    private BigDecimal number(Object value) { if (value == null) return BigDecimal.ZERO; if (value instanceof BigDecimal amount) return amount; if (value instanceof Number n) return new BigDecimal(n.toString()); try { return new BigDecimal(String.valueOf(value)); } catch (NumberFormatException ex) { return BigDecimal.ZERO; } }
     private void showArtistCalendar(VBox details) {
         Label heading = new Label("Календарь заказов");
         heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
@@ -391,6 +434,36 @@ public class ArtManagerApp extends Application {
         history.setOnAction(e -> loadHistory(selectedOrderId,historyBox));
         VBox controls=new VBox(6);
         if ("ARTIST".equals(currentUser.get("role"))) {
+            Label paymentHeading = new Label("Учёт оплаты");
+            paymentHeading.setStyle("-fx-font-weight:bold;");
+            Label paymentInfo = new Label("Загрузка информации об оплатах...");
+            TextField paymentAmount = field("Сумма нового поступления, ₽");
+            VBox paymentHistory = new VBox(4);
+            Runnable reloadPayments = () -> runAsync(() -> api.getObject("/api/orders/" + selectedOrderId + "/payments"), result -> {
+                paymentInfo.setText("Стоимость: " + money(result.get("agreedPrice")) + " ₽ · Получено: " +
+                    money(result.get("paidAmount")) + " ₽ · Остаток: " + money(result.get("balance")) + " ₽");
+                paymentHistory.getChildren().clear();
+                List<Map<String,Object>> rows = (List<Map<String,Object>>) result.get("payments");
+                if (rows.isEmpty()) paymentHistory.getChildren().add(new Label("Поступлений пока нет."));
+                else for (Map<String,Object> row : rows)
+                    paymentHistory.getChildren().add(new Label(money(row.get("amount")) + " ₽ · " + row.get("paidAt")));
+            }, paymentInfo);
+            Button addPayment = new Button("Зафиксировать оплату");
+            addPayment.setOnAction(e -> {
+                try {
+                    BigDecimal amount = new BigDecimal(paymentAmount.getText().trim().replace(',', '.'));
+                    if (amount.compareTo(BigDecimal.ZERO) <= 0) { paymentInfo.setText("Сумма должна быть больше нуля."); return; }
+                    runAsync(() -> api.post("/api/orders/" + selectedOrderId + "/payments", Map.of("amount", amount)), result -> {
+                        paymentAmount.clear(); paymentInfo.setText("Оплата сохранена."); reloadPayments.run();
+                    }, paymentInfo);
+                } catch (NumberFormatException ex) {
+                    paymentInfo.setText("Введите сумму числом, например 500 или 1250.50.");
+                }
+            });
+            reloadPayments.run();
+            controls.getChildren().addAll(paymentHeading, paymentInfo, paymentAmount, addPayment,
+                new Label("История поступлений"), paymentHistory);
+
             ComboBox<String> newStatus=new ComboBox<>();
             newStatus.getItems().addAll("ACCEPTED","IN_PROGRESS","WAITING_FOR_CLIENT","COMPLETED","CANCELLED");
             newStatus.setValue("ACCEPTED");
