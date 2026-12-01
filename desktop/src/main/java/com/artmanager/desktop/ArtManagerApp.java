@@ -134,7 +134,9 @@ public class ArtManagerApp extends Application {
             create.setOnAction(e -> showCreateOrder(ordersList,details));
             Button gallery = new Button("Галерея");
             gallery.setOnAction(e -> showGallery(details));
-            HBox actions = new HBox(10,refresh,create,gallery);
+            Button artists = new Button("Художники");
+            artists.setOnAction(e -> showArtists(details));
+            HBox actions = new HBox(10,refresh,create,gallery,artists);
             VBox left = new VBox(14,actions,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
@@ -267,6 +269,74 @@ public class ArtManagerApp extends Application {
         loadMessages(selectedOrderId,messagesBox); loadReferences(selectedOrderId,refsBox);
     }
 
+
+
+    private void showArtists(VBox details) {
+        Label heading = new Label("Художники");
+        heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;-fx-text-fill:#563d52;");
+        ListView<Map<String,Object>> artists = new ListView<>();
+        artists.setPrefHeight(260);
+        artists.setCellFactory(v -> new ListCell<>() {
+            @Override protected void updateItem(Map<String,Object> item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) setText(null);
+                else setText(String.valueOf(item.get("displayName")) +
+                    (item.get("bio") == null ? "" : "\\n" + item.get("bio")));
+            }
+        });
+        VBox profile = new VBox(9);
+        Label feedback = new Label();
+        Button refresh = new Button("Обновить список");
+        Button open = new Button("Открыть профиль");
+        Runnable reload = () -> runAsync(
+            () -> mapper.readValue(api.get("/api/artists"), new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> artists.getItems().setAll(rows), feedback);
+        open.setOnAction(e -> {
+            Map<String,Object> selected = artists.getSelectionModel().getSelectedItem();
+            if (selected == null) { feedback.setText("Сначала выберите художника."); return; }
+            Long id = ((Number) selected.get("id")).longValue();
+            runAsync(() -> api.getObject("/api/artists/" + id), data -> {
+                Label name = new Label(String.valueOf(data.get("displayName")));
+                name.setStyle("-fx-font-size:20px;-fx-font-weight:bold;-fx-text-fill:#563d52;");
+                Label bio = new Label(data.get("bio") == null ? "Художник пока не добавил описание." : String.valueOf(data.get("bio")));
+                bio.setWrapText(true);
+                Label contact = new Label(data.get("contactInfo") == null ? "" : "Контакты: " + data.get("contactInfo"));
+                ListView<Map<String,Object>> works = new ListView<>();
+                List<Map<String,Object>> gallery = (List<Map<String,Object>>) data.get("gallery");
+                works.getItems().setAll(gallery == null ? List.of() : gallery);
+                works.setPrefHeight(210);
+                works.setCellFactory(v -> new ListCell<>() {
+                    @Override protected void updateItem(Map<String,Object> item, boolean empty) {
+                        super.updateItem(item, empty);
+                        if (empty || item == null) setText(null);
+                        else setText(String.valueOf(item.get("title")) +
+                            (item.get("description") == null ? "" : "\\n" + item.get("description")));
+                    }
+                });
+                Button viewWork = new Button("Посмотреть выбранную работу");
+                viewWork.setOnAction(ev -> {
+                    Map<String,Object> work = works.getSelectionModel().getSelectedItem();
+                    if (work == null) { feedback.setText("Выберите работу в портфолио."); return; }
+                    Long workId = ((Number) work.get("id")).longValue();
+                    runAsync(() -> api.getBytes("/api/artists/" + id + "/gallery/" + workId + "/file"),
+                        bytes -> showReferencePreview(String.valueOf(work.get("filename")), bytes), feedback);
+                });
+                profile.getChildren().setAll(name, bio, contact, new Label("Портфолио"), works, viewWork);
+                if (Boolean.TRUE.equals(data.get("avatarAvailable"))) {
+                    runAsync(() -> api.getBytes("/api/artists/" + id + "/avatar"),
+                        bytes -> {
+                            Image image = new Image(new ByteArrayInputStream(bytes));
+                            ImageView avatar = new ImageView(image);
+                            avatar.setFitWidth(92); avatar.setFitHeight(92); avatar.setPreserveRatio(true);
+                            profile.getChildren().add(1, avatar);
+                        }, feedback);
+                }
+            }, feedback);
+        });
+        refresh.setOnAction(e -> reload.run());
+        details.getChildren().setAll(heading, artists, new HBox(8, refresh, open), profile, feedback);
+        reload.run();
+    }
 
     private void showGallery(VBox details) {
         Label heading = new Label("Галерея работ");
