@@ -20,98 +20,72 @@ import org.springframework.web.server.ResponseStatusException;
 public class OrderController {
     private final OrderRepository orders;
     private final UserRepository users;
+    private final OrderStatusHistoryRepository history;
 
-    public OrderController(OrderRepository orders, UserRepository users) {
-        this.orders = orders;
-        this.users = users;
+    public OrderController(OrderRepository orders, UserRepository users, OrderStatusHistoryRepository history) {
+        this.orders = orders; this.users = users; this.history = history;
     }
-
-    public record CreateOrderRequest(
-        @NotBlank @Size(max = 120) String title,
-        @NotNull OrderType orderType,
-        @NotNull BackgroundType backgroundType,
-        @NotBlank @Size(max = 4000) String description,
-        @Size(max = 2000) String characterDetails
-    ) {}
-
+    public record CreateOrderRequest(@NotBlank @Size(max = 120) String title,
+        @NotNull OrderType orderType, @NotNull BackgroundType backgroundType,
+        @NotBlank @Size(max = 4000) String description, @Size(max = 2000) String characterDetails) {}
     public record UpdateStatusRequest(@NotNull OrderStatus status) {}
-
-    public record OrderResponse(
-        Long id, Long clientId, String clientName, String title,
-        OrderType orderType, BackgroundType backgroundType,
-        String description, String characterDetails, OrderStatus status,
-        Instant createdAt, Instant updatedAt
-    ) {
-        static OrderResponse from(CommissionOrder order) {
-            return new OrderResponse(
-                order.getId(), order.getClient().getId(), order.getClient().getDisplayName(),
-                order.getTitle(), order.getOrderType(), order.getBackgroundType(),
-                order.getDescription(), order.getCharacterDetails(), order.getStatus(),
-                order.getCreatedAt(), order.getUpdatedAt()
-            );
+    public record OrderResponse(Long id, Long clientId, String clientName, String title,
+        OrderType orderType, BackgroundType backgroundType, String description,
+        String characterDetails, OrderStatus status, Instant createdAt, Instant updatedAt) {
+        static OrderResponse from(CommissionOrder o) {
+            return new OrderResponse(o.getId(), o.getClient().getId(), o.getClient().getDisplayName(),
+                o.getTitle(), o.getOrderType(), o.getBackgroundType(), o.getDescription(),
+                o.getCharacterDetails(), o.getStatus(), o.getCreatedAt(), o.getUpdatedAt());
         }
     }
-
-    @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public OrderResponse create(@Valid @RequestBody CreateOrderRequest request,
-                                Authentication authentication) {
-        AppUser client = currentUser(authentication);
-        if (client.getRole() != UserRole.CLIENT) {
-            throw new AccessDeniedException("Only client accounts can create orders.");
-        }
-        CommissionOrder order = new CommissionOrder(
-            client, request.title().trim(), request.orderType(), request.backgroundType(),
-            request.description().trim(),
-            request.characterDetails() == null ? null : request.characterDetails().trim()
-        );
-        return OrderResponse.from(orders.save(order));
+    @PostMapping @ResponseStatus(HttpStatus.CREATED)
+    public OrderResponse create(@Valid @RequestBody CreateOrderRequest request, Authentication auth) {
+        AppUser client = currentUser(auth);
+        if (client.getRole() != UserRole.CLIENT) throw new AccessDeniedException("Only clients can create orders.");
+        return OrderResponse.from(orders.save(new CommissionOrder(client, request.title().trim(),
+            request.orderType(), request.backgroundType(), request.description().trim(),
+            request.characterDetails() == null ? null : request.characterDetails().trim())));
     }
-
     @GetMapping
-    public List<OrderResponse> list(Authentication authentication) {
-        AppUser user = currentUser(authentication);
+    public List<OrderResponse> list(Authentication auth) {
+        AppUser user = currentUser(auth);
         List<CommissionOrder> result = user.getRole() == UserRole.ARTIST
             ? orders.findAllByOrderByCreatedAtDesc()
             : orders.findAllByClient_EmailIgnoreCaseOrderByCreatedAtDesc(user.getEmail());
         return result.stream().map(OrderResponse::from).toList();
     }
-
     @GetMapping("/{id}")
-    public OrderResponse get(@PathVariable Long id, Authentication authentication) {
-        AppUser user = currentUser(authentication);
-        CommissionOrder order = findOrder(id);
-        ensureCanView(user, order);
-        return OrderResponse.from(order);
+    public OrderResponse get(@PathVariable Long id, Authentication auth) {
+        AppUser user = currentUser(auth); CommissionOrder order = findOrder(id);
+        ensureCanView(user, order); return OrderResponse.from(order);
     }
-
     @PatchMapping("/{id}/status")
-    public OrderResponse updateStatus(@PathVariable Long id,
-                                      @Valid @RequestBody UpdateStatusRequest request,
-                                      Authentication authentication) {
-        AppUser user = currentUser(authentication);
-        if (user.getRole() != UserRole.ARTIST) {
-            throw new AccessDeniedException("Only the artist can change order status.");
-        }
+    public OrderResponse updateStatus(@PathVariable Long id, @Valid @RequestBody UpdateStatusRequest request,
+                                      Authentication auth) {
+        AppUser user = currentUser(auth);
+        if (user.getRole() != UserRole.ARTIST) throw new AccessDeniedException("Only artist can change status.");
         CommissionOrder order = findOrder(id);
+        OrderStatus previous = order.getStatus();
+        if (previous == request.status()) return OrderResponse.from(order);
+        if (previous == OrderStatus.COMPLETED || previous == OrderStatus.CANCELLED)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A closed order cannot be changed.");
+        if (request.status() == OrderStatus.NEW)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An order cannot return to NEW.");
         order.setStatus(request.status());
-        return OrderResponse.from(orders.save(order));
+        CommissionOrder saved = orders.save(order);
+        history.save(new OrderStatusHistory(saved, user, previous, request.status()));
+        return OrderResponse.from(saved);
     }
-
-    private AppUser currentUser(Authentication authentication) {
-        return users.findByEmailIgnoreCase(authentication.getName())
+    private AppUser currentUser(Authentication auth) {
+        return users.findByEmailIgnoreCase(auth.getName())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
     }
-
     private CommissionOrder findOrder(Long id) {
-        return orders.findById(id)
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
+        return orders.findById(id).orElseThrow(() ->
+            new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
     }
-
     private void ensureCanView(AppUser user, CommissionOrder order) {
-        if (user.getRole() != UserRole.ARTIST &&
-            !order.getClient().getId().equals(user.getId())) {
+        if (user.getRole() != UserRole.ARTIST && !order.getClient().getId().equals(user.getId()))
             throw new AccessDeniedException("You cannot view this order.");
-        }
     }
 }
