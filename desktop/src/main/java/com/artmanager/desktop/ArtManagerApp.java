@@ -141,7 +141,7 @@ public class ArtManagerApp extends Application {
             Button gallery = new Button("Галерея");
             gallery.setOnAction(e -> showGallery(details));
             Button artists = new Button("Художники");
-            artists.setOnAction(e -> showArtists(details));
+            artists.setOnAction(e -> showArtists(ordersList, details));
             HBox actions = new HBox(10,refresh,create,gallery,artists);
             VBox left = new VBox(14,actions,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
@@ -374,6 +374,10 @@ public class ArtManagerApp extends Application {
     }
 
     private void showCreateOrder(ListView<Map<String,Object>> list, VBox details) {
+        showCreateOrder(list, details, null);
+    }
+
+    private void showCreateOrder(ListView<Map<String,Object>> list, VBox details, Long preselectedArtistId) {
         TextField title=field("Название заказа");
         ComboBox<String> type=new ComboBox<>(); type.getItems().addAll("SKETCH","LINEART","FULL_COLOR","FULL_ILLUSTRATION"); type.setValue("FULL_COLOR");
         ComboBox<String> background=new ComboBox<>(); background.getItems().addAll("NONE","DETAILED"); background.setValue("NONE");
@@ -383,7 +387,9 @@ public class ArtManagerApp extends Application {
         Map<String,Long> artistIds=new HashMap<>();
         runAsync(()->mapper.readValue(api.get("/api/artists"),new TypeReference<List<Map<String,Object>>>(){}),rows->{
             artistChoice.getItems().clear(); artistIds.clear();
-            for(Map<String,Object> artist:rows){String label=String.valueOf(artist.get("displayName"))+" · #"+artist.get("id");artistChoice.getItems().add(label);artistIds.put(label,((Number)artist.get("id")).longValue());}
+            for(Map<String,Object> artist:rows){String label=String.valueOf(artist.get("displayName"))+" · #"+artist.get("id");artistChoice.getItems().add(label);artistIds.put(label,((Number)artist.get("id")).longValue());
+                if(preselectedArtistId!=null && preselectedArtistId.equals(((Number)artist.get("id")).longValue())) artistChoice.setValue(label);
+            }
         },status);
         ComboBox<String> priceChoice=new ComboBox<>(); priceChoice.setPromptText("Выберите услугу из прайс-листа");
         Map<String,Long> priceIds=new HashMap<>(); Label priceInfo=new Label("Стоимость не выбрана");
@@ -548,7 +554,7 @@ public class ArtManagerApp extends Application {
 
 
 
-    private void showArtists(VBox details) {
+    private void showArtists(ListView<Map<String,Object>> ordersList, VBox details) {
         Label heading = new Label("Художники");
         heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;-fx-text-fill:#563d52;");
         ListView<Map<String,Object>> artists = new ListView<>();
@@ -616,9 +622,14 @@ public class ArtManagerApp extends Application {
                     runAsync(() -> api.getBytes("/api/artists/" + id + "/gallery/" + workId + "/file"),
                         bytes -> showReferencePreview(String.valueOf(work.get("filename")), bytes), feedback);
                 });
+                Button orderFromArtist = new Button("Заказать у этого художника");
+                orderFromArtist.setOnAction(ev -> showCreateOrder(ordersList, details, id));
                 Button artistFaq = new Button("Частые вопросы этого художника");
                 artistFaq.setOnAction(ev -> showFaq(details, id, false));
-                profile.getChildren().setAll(name, bio, contact, ratingSummary, new Label("Отзывы клиентов"), reviewList, new Label("Портфолио"), works, viewWork, artistFaq);
+                Label portfolioHeading = new Label("Портфолио · " + works.getItems().size() + " работ");
+                profile.getChildren().setAll(name, bio, contact, ratingSummary, orderFromArtist,
+                    new Separator(), new Label("Отзывы клиентов"), reviewList,
+                    new Separator(), portfolioHeading, works, viewWork, artistFaq);
                 if (Boolean.TRUE.equals(data.get("avatarAvailable"))) {
                     runAsync(() -> api.getBytes("/api/artists/" + id + "/avatar"),
                         bytes -> {

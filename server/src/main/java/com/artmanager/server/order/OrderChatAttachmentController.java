@@ -69,7 +69,7 @@ public class OrderChatAttachmentController {
         file.transferTo(destination);
         try {
             return AttachmentResponse.from(attachments.save(new OrderChatAttachment(
-                orders.findById(orderId).orElseThrow(),user,original,stored,type.toLowerCase(),file.getSize())));
+                orders.findById(orderId).orElseThrow(),user,original,stored,type.toLowerCase(),file.getSize())),user);
         } catch(RuntimeException ex) { Files.deleteIfExists(destination); throw ex; }
     }
 
