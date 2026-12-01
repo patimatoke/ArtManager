@@ -63,3 +63,31 @@ Authorization: Bearer <token>
 For local development, the default JWT secret is provided in `application.properties`. Before deploying, set a private random `JWT_SECRET` (at least 32 bytes), `DB_URL`, `DB_USER`, `DB_PASSWORD`, and `APP_ALLOWED_ORIGIN` environment variables. Never use the development secret or default database password in production.
 
 The API is stateless: it does not store login sessions on the server. The desktop client currently keeps its access token in memory; closing the app signs the user out. Persistent, encrypted token storage will be added before release.
+
+
+## Commission orders API
+
+All order endpoints require `Authorization: Bearer <token>`.
+
+- `POST /api/orders` — a client creates an order.
+- `GET /api/orders` — clients see only their own orders; the artist sees the full queue.
+- `GET /api/orders/{id}` — view one order (the artist or its owner).
+- `PATCH /api/orders/{id}/status` — the artist changes an order status.
+
+Example request body for creating an order:
+
+```json
+{
+  "title": "Portrait of my character",
+  "orderType": "FULL_COLOR",
+  "backgroundType": "DETAILED",
+  "description": "Waist-up portrait, warm lighting, calm expression.",
+  "characterDetails": "Long silver hair, blue eyes; outfit reference will be attached later."
+}
+```
+
+Order types: `SKETCH`, `LINEART`, `FULL_COLOR`, `FULL_ILLUSTRATION`.
+Backgrounds: `NONE`, `DETAILED`.
+Statuses: `NEW`, `ACCEPTED`, `IN_PROGRESS`, `WAITING_FOR_CLIENT`, `COMPLETED`, `CANCELLED`.
+
+Reference-image upload, price calculation, comments/revisions, and richer status-transition rules are the next order features; they are not implemented yet.
