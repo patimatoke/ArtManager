@@ -38,6 +38,8 @@ public class ArtManagerApp extends Application {
     private VBox dashboardDetails;
     private Button notificationsButton;
     private Timeline notificationPolling;
+    private ListView<Map<String,Object>> dashboardOrdersList;
+    private Map<Long,Long> unreadNotificationsByOrder = new HashMap<>();
 
     @Override public void start(Stage stage) {
         this.stage = stage;
@@ -107,6 +109,7 @@ public class ArtManagerApp extends Application {
         top.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(top.getChildren().get(1),Priority.ALWAYS);
         ListView<Map<String,Object>> ordersList = new ListView<>();
+        dashboardOrdersList = ordersList;
         ordersList.setPrefWidth(330);
         ordersList.setCellFactory(v -> new ListCell<>() {
             @Override protected void updateItem(Map<String,Object> item, boolean empty) {
@@ -120,7 +123,12 @@ public class ArtManagerApp extends Application {
                 statusChip.setStyle(orderStatusStyle(String.valueOf(item.get("status"))));
                 Label priorityChip = new Label("Приоритет " + item.getOrDefault("priority",3) + "/5");
                 priorityChip.setStyle("-fx-text-fill:#c4a6b2;-fx-font-size:10px;-fx-background-color:#35212a;-fx-background-radius:10;-fx-padding:3 7 3 7;");
-                HBox chips = new HBox(6,statusChip,priorityChip);
+                Long orderId = item.get("id") instanceof Number ? ((Number)item.get("id")).longValue() : null;
+                long unread = orderId == null ? 0 : unreadNotificationsByOrder.getOrDefault(orderId,0L);
+                Label unreadChip = new Label(unread > 0 ? "● " + unread + " новых" : "");
+                unreadChip.setVisible(unread > 0); unreadChip.setManaged(unread > 0);
+                unreadChip.setStyle("-fx-text-fill:#f0c4d0;-fx-font-size:10px;-fx-font-weight:bold;-fx-background-color:#482b36;-fx-background-radius:9;-fx-padding:3 7 3 7;");
+                HBox chips = new HBox(6,statusChip,priorityChip,unreadChip);
                 String counterpart = "ARTIST".equals(currentUser.get("role"))
                     ? "Клиент: " + Objects.toString(item.get("clientName"), "—")
                     : "Художник: " + Objects.toString(item.get("artistName"), "Не назначен");
@@ -1357,11 +1365,21 @@ public class ArtManagerApp extends Application {
 
     private void refreshNotificationCount(Button button) {
         if (button == null || !api.isSignedIn()) return;
-        runAsync(() -> api.getObject("/api/notifications/unread-count"),
-            result -> {
-                Object raw = result.get("count");
-                long count = raw instanceof Number ? ((Number) raw).longValue() : 0;
-                button.setText(count > 0 ? "Уведомления · " + count : "Уведомления");
+        runAsync(() -> mapper.readValue(api.get("/api/notifications"),
+                new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> {
+                Map<Long,Long> unreadByOrder = new HashMap<>();
+                long total = 0;
+                for (Map<String,Object> notification : rows) {
+                    if (Boolean.TRUE.equals(notification.get("read"))) continue;
+                    total++;
+                    Object rawOrderId = notification.get("orderId");
+                    if (rawOrderId instanceof Number number)
+                        unreadByOrder.merge(number.longValue(),1L,Long::sum);
+                }
+                unreadNotificationsByOrder = unreadByOrder;
+                button.setText(total > 0 ? "Уведомления · " + total : "Уведомления");
+                if (dashboardOrdersList != null) dashboardOrdersList.refresh();
             }, status);
     }
 
