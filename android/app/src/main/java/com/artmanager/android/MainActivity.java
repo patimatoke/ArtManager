@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
   addInfo("Имя",p.optString("displayName","—")); addInfo("Почта",p.optString("email","—"));
   String role=p.optString("role","—"); addInfo("Роль","ARTIST".equals(role)?"Художник":"CLIENT".equals(role)?"Клиент":role);
   String bio=p.optString("bio",""), contacts=p.optString("contactInfo","");
-  addInfo("О себе",bio.isBlank()?"Пока ничего не указано":bio); addInfo("Контакты",contacts.isBlank()?"Не указаны":contacts); addInfo("Сервер",apiUrl);
+  addInfo("О себе",bio.trim().isEmpty()?"Пока ничего не указано":bio); addInfo("Контакты",contacts.trim().isEmpty()?"Не указаны":contacts); addInfo("Сервер",apiUrl);
   TextView note=message(); note.setText("Ты подключена к общему серверу ArtManager. При входе в этот аккаунт на другом устройстве будут доступны те же данные."); content.addView(note);
   Button logout=button("Выйти из аккаунта"); content.addView(logout); logout.setOnClickListener(v->{accessToken=null;showAuthScreen();});
  }
@@ -125,10 +125,10 @@ public class MainActivity extends Activity {
    java.net.HttpURLConnection c=null;
    try{
     c=(java.net.HttpURLConnection)new java.net.URL(base+path).openConnection();c.setRequestMethod(method);c.setConnectTimeout(15000);c.setReadTimeout(15000);c.setRequestProperty("Accept","application/json");
-    if(token!=null&&!token.isBlank())c.setRequestProperty("Authorization","Bearer "+token);
+    if(token!=null&&!token.trim().isEmpty())c.setRequestProperty("Authorization","Bearer "+token);
     if(body!=null){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json; charset=utf-8");try(java.io.OutputStream o=c.getOutputStream()){o.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}}
     int status=c.getResponseCode();java.io.InputStream stream=status>=200&&status<300?c.getInputStream():c.getErrorStream();String response="";
-    if(stream!=null)try(java.io.InputStream in=stream;java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream()){in.transferTo(bytes);response=bytes.toString(java.nio.charset.StandardCharsets.UTF_8);}
+    if(stream!=null)try(java.io.InputStream in=stream;java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream()){byte[] buffer=new byte[4096]; int count; while((count=in.read(buffer))!=-1){bytes.write(buffer,0,count);} response=new String(bytes.toByteArray(),java.nio.charset.StandardCharsets.UTF_8);}
     JSONObject json=response.isBlank()?new JSONObject():new JSONObject(response);
     if(status<200||status>=300)throw new IOException(json.optString("error",json.optString("message","Ошибка сервера: HTTP "+status)));
     return json;
