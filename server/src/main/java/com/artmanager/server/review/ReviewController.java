@@ -28,6 +28,7 @@ public class ReviewController {
         this.reviews=reviews; this.orders=orders; this.users=users;
     }
     public record ReviewRequest(@NotNull @Min(1) @Max(5) Integer rating, @Size(max=1500) String comment) {}
+    public record ReviewStatus(boolean reviewed, Integer rating, String comment) {}
     public record ReviewResponse(Long id, Long orderId, Long artistId, String artistName,
         String clientName, String orderTitle, Integer rating, String comment, Instant createdAt) {
         static ReviewResponse from(ArtistReview r) {
@@ -37,13 +38,14 @@ public class ReviewController {
         }
     }
     @GetMapping
-    public ReviewResponse get(@PathVariable Long orderId, Authentication auth) {
+    public ReviewStatus get(@PathVariable Long orderId, Authentication auth) {
         AppUser user=currentUser(auth);
         CommissionOrder order=findOrder(orderId);
         if (!order.getClient().getId().equals(user.getId()))
             throw new AccessDeniedException("Only the order client can view its review.");
-        return reviews.findByOrder_Id(orderId).map(ReviewResponse::from)
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Review not found."));
+        return reviews.findByOrder_Id(orderId)
+            .map(r -> new ReviewStatus(true, r.getRating(), r.getComment()))
+            .orElseGet(() -> new ReviewStatus(false, null, null));
     }
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)

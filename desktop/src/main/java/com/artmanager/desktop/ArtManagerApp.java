@@ -511,10 +511,14 @@ public class ArtManagerApp extends Application {
                 saved -> { reviewFeedback.setText("Спасибо! Ваш отзыв опубликован."); submitReview.setDisable(true); rating.setDisable(true); reviewComment.setDisable(true); },
                 reviewFeedback));
             runAsync(() -> api.getObject("/api/orders/" + selectedOrderId + "/review"), existing -> {
-                reviewFeedback.setText("Вы уже оценили художника: " + existing.get("rating") + "/5" +
-                    (existing.get("comment") == null || String.valueOf(existing.get("comment")).isBlank() ? "" : "\\n" + existing.get("comment")));
-                rating.setDisable(true); reviewComment.setDisable(true); submitReview.setDisable(true);
-            }, error -> reviewFeedback.setText("Можно оставить один отзыв после завершения заказа."));
+                if (Boolean.TRUE.equals(existing.get("reviewed"))) {
+                    reviewFeedback.setText("Вы уже оценили художника: " + existing.get("rating") + "/5" +
+                        (existing.get("comment") == null || String.valueOf(existing.get("comment")).isBlank() ? "" : "\\n" + existing.get("comment")));
+                    rating.setDisable(true); reviewComment.setDisable(true); submitReview.setDisable(true);
+                } else {
+                    reviewFeedback.setText("Вы можете оставить один отзыв об этом завершённом заказе.");
+                }
+            }, reviewFeedback);
             controls.getChildren().addAll(reviewHeading, rating, reviewComment, submitReview, reviewFeedback);
         }
 
