@@ -998,7 +998,8 @@ public class ArtManagerApp extends Application {
                     setStyle("");
                 } else {
                     String marker = Boolean.TRUE.equals(item.get("read")) ? "○ " : "● ";
-                    setText(marker + item.get("title") + "\\n" + item.get("body") +
+                    String order = item.get("orderId") == null ? "" : " · Заказ #" + item.get("orderId");
+                    setText(marker + item.get("title") + order + "\\n" + item.get("body") +
                         "\\n" + item.get("createdAt"));
                     setStyle(Boolean.TRUE.equals(item.get("read"))
                         ? "-fx-text-fill:#9a9096;" : "-fx-text-fill:#ded5d9;-fx-font-weight:bold;");
@@ -1008,7 +1009,37 @@ public class ArtManagerApp extends Application {
         Label feedback = new Label();
         Button refresh = new Button("Обновить");
         Button markRead = new Button("Отметить прочитанным");
+        Button openOrder = new Button("Открыть заказ");
         Button markAll = new Button("Прочитать всё");
+        openOrder.setOnAction(e -> {
+            Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
+            if (selected == null) { feedback.setText("Сначала выберите уведомление."); return; }
+            Object rawOrderId = selected.get("orderId");
+            if (!(rawOrderId instanceof Number)) { feedback.setText("У этого уведомления нет связанного заказа."); return; }
+            long orderId = ((Number) rawOrderId).longValue();
+            Runnable navigate = () -> {
+                Map<String,Object> order = cachedOrders.stream()
+                    .filter(row -> row.get("id") instanceof Number &&
+                        ((Number) row.get("id")).longValue() == orderId)
+                    .findFirst().orElse(null);
+                if (order != null) {
+                    if (!Boolean.TRUE.equals(selected.get("read"))) {
+                        runAsync(() -> { api.patch("/api/notifications/" + selected.get("id") + "/read", Map.of()); return true; },
+                            result -> refreshNotificationCount(button), feedback);
+                    }
+                    showOrder(order, details);
+                } else {
+                    runAsync(() -> api.getObject("/api/orders/" + orderId), orderResult -> {
+                        if (!Boolean.TRUE.equals(selected.get("read"))) {
+                            runAsync(() -> { api.patch("/api/notifications/" + selected.get("id") + "/read", Map.of()); return true; },
+                                result -> refreshNotificationCount(button), feedback);
+                        }
+                        showOrder(orderResult, details);
+                    }, feedback);
+                }
+            };
+            navigate.run();
+        });
         Runnable reload = () -> runAsync(
             () -> mapper.readValue(api.get("/api/notifications"), new TypeReference<List<Map<String,Object>>>(){}),
             rows -> {
@@ -1028,7 +1059,7 @@ public class ArtManagerApp extends Application {
         markAll.setOnAction(e -> runAsync(
             () -> { api.post("/api/notifications/read-all", Map.of()); return true; },
             result -> reload.run(), feedback));
-        details.getChildren().setAll(heading, items, new HBox(8, refresh, markRead, markAll), feedback);
+        details.getChildren().setAll(heading, items, new HBox(8, refresh, openOrder, markRead, markAll), feedback);
         reload.run();
     }
 
