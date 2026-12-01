@@ -374,6 +374,7 @@ public class ArtManagerApp extends Application {
         avatar.setFitHeight(112);
         avatar.setPreserveRatio(true);
         avatar.setSmooth(true);
+        avatar.setVisible(false);
         avatar.setClip(new Circle(56, 56, 56));
         Label avatarFallback = new Label("AM");
         avatarFallback.setStyle("-fx-font-size:28px;-fx-font-weight:bold;-fx-text-fill:#b49aa5;");

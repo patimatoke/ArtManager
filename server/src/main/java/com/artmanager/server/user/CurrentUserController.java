@@ -72,7 +72,7 @@ public class CurrentUserController {
         users.save(user);
     }
 
-    @PutMapping(value = "/me/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = "/me/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ProfileResponse uploadAvatar(@RequestParam("file") MultipartFile file,
                                         Authentication authentication) throws IOException {
         AppUser user = currentUser(authentication);
