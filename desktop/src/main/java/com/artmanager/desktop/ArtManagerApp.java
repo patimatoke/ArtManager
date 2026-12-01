@@ -502,11 +502,10 @@ public class ArtManagerApp extends Application {
             String body=messageText.getText().trim();
             if(body.isEmpty()) return;
             String type="Запрос на исправления".equals(messageType.getValue()) ? "REVISION_REQUEST" : "COMMENT";
-            send.setDisable(true);
             runAsync(() -> api.post("/api/orders/"+chatOrderId+"/messages",
                 Map.of("type",type,"body",body)),
                 saved -> { messageText.clear(); loadMessages(chatOrderId,messagesBox); refreshNotificationCount(notificationsButton); },
-                error -> { send.setDisable(false); status.setText("Не удалось отправить сообщение: "+error.getMessage()); });
+                status);
         });
         Button attach=new Button("Прикрепить референс");
         attach.setOnAction(e -> {
