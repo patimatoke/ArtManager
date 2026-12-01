@@ -497,7 +497,27 @@ public class ArtManagerApp extends Application {
             controls.getChildren().addAll(newStatus,update,new Label("Планирование"),new Label("Срок выполнения"),dueDate,
                 new Label("Приоритет (1 — обычный, 5 — самый высокий)"),priority,savePlanning);
         }
-        details.getChildren().setAll(title,data,new Label("Переписка"),messageScroll,messageType,messageText,send,
+
+        if ("CLIENT".equals(currentUser.get("role")) && "COMPLETED".equals(String.valueOf(order.get("status")))) {
+            Label reviewHeading = new Label("Отзыв о художнике");
+            reviewHeading.setStyle("-fx-font-weight:bold;");
+            Label reviewFeedback = new Label("Проверяем, оставлен ли отзыв...");
+            ComboBox<Integer> rating = new ComboBox<>();
+            rating.getItems().addAll(5,4,3,2,1); rating.setValue(5);
+            TextArea reviewComment = new TextArea(); reviewComment.setPromptText("Расскажите о своём опыте (необязательно)"); reviewComment.setPrefRowCount(3);
+            Button submitReview = new Button("Опубликовать отзыв");
+            submitReview.setOnAction(ev -> runAsync(() -> api.post("/api/orders/" + selectedOrderId + "/review",
+                Map.of("rating", rating.getValue(), "comment", reviewComment.getText().trim())),
+                saved -> { reviewFeedback.setText("Спасибо! Ваш отзыв опубликован."); submitReview.setDisable(true); rating.setDisable(true); reviewComment.setDisable(true); },
+                reviewFeedback));
+            runAsync(() -> api.getObject("/api/orders/" + selectedOrderId + "/review"), existing -> {
+                reviewFeedback.setText("Вы уже оценили художника: " + existing.get("rating") + "/5" +
+                    (existing.get("comment") == null || String.valueOf(existing.get("comment")).isBlank() ? "" : "\\n" + existing.get("comment")));
+                rating.setDisable(true); reviewComment.setDisable(true); submitReview.setDisable(true);
+            }, error -> reviewFeedback.setText("Можно оставить один отзыв после завершения заказа."));
+            controls.getChildren().addAll(reviewHeading, rating, reviewComment, submitReview, reviewFeedback);
+        }
+\n        details.getChildren().setAll(title,data,new Label("Переписка"),messageScroll,messageType,messageText,send,
             attach,refreshRefs,refsBox,history,historyBox,controls,status);
         loadMessages(selectedOrderId,messagesBox); loadReferences(selectedOrderId,refsBox);
     }
@@ -534,6 +554,21 @@ public class ArtManagerApp extends Application {
                 Label bio = new Label(data.get("bio") == null ? "Художник пока не добавил описание." : String.valueOf(data.get("bio")));
                 bio.setWrapText(true);
                 Label contact = new Label(data.get("contactInfo") == null ? "" : "Контакты: " + data.get("contactInfo"));
+                Label ratingSummary = new Label("Рейтинг: " + (((Number)data.getOrDefault("reviewCount",0)).longValue()==0
+                    ? "пока нет отзывов" : String.format(Locale.ROOT, "%.1f / 5 · %s отзывов",
+                        ((Number)data.get("averageRating")).doubleValue(), data.get("reviewCount"))));
+                VBox reviewList = new VBox(5);
+                runAsync(() -> mapper.readValue(api.get("/api/artists/" + id + "/reviews"),
+                    new TypeReference<List<Map<String,Object>>>(){}), rows -> {
+                    reviewList.getChildren().clear();
+                    if (rows.isEmpty()) reviewList.getChildren().add(new Label("Отзывов пока нет."));
+                    else for (Map<String,Object> review : rows) {
+                        Label row = new Label("★ " + review.get("rating") + "/5 · " + review.get("clientName") +
+                            " · " + review.get("orderTitle") + (review.get("comment") == null || String.valueOf(review.get("comment")).isBlank()
+                                ? "" : "\\n" + review.get("comment")));
+                        row.setWrapText(true); reviewList.getChildren().add(row);
+                    }
+                }, feedback);
                 ListView<Map<String,Object>> works = new ListView<>();
                 List<Map<String,Object>> gallery = (List<Map<String,Object>>) data.get("gallery");
                 works.getItems().setAll(gallery == null ? List.of() : gallery);
@@ -556,7 +591,7 @@ public class ArtManagerApp extends Application {
                 });
                 Button artistFaq = new Button("Частые вопросы этого художника");
                 artistFaq.setOnAction(ev -> showFaq(details, id, false));
-                profile.getChildren().setAll(name, bio, contact, new Label("Портфолио"), works, viewWork, artistFaq);
+                profile.getChildren().setAll(name, bio, contact, ratingSummary, new Label("Отзывы клиентов"), reviewList, new Label("Портфолио"), works, viewWork, artistFaq);
                 if (Boolean.TRUE.equals(data.get("avatarAvailable"))) {
                     runAsync(() -> api.getBytes("/api/artists/" + id + "/avatar"),
                         bytes -> {

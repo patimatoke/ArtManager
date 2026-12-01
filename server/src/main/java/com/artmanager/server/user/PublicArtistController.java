@@ -2,6 +2,9 @@ package com.artmanager.server.user;
 
 import com.artmanager.server.gallery.GalleryArtwork;
 import com.artmanager.server.gallery.GalleryArtworkRepository;
+import com.artmanager.server.review.ArtistReview;
+import com.artmanager.server.review.ArtistReviewRepository;
+
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.List;
@@ -17,20 +20,21 @@ import org.springframework.web.server.ResponseStatusException;
 public class PublicArtistController {
     private final UserRepository users;
     private final GalleryArtworkRepository artworks;
+    private final ArtistReviewRepository reviews;
     private final Path uploadStorage;
     private final Path avatarStorage;
 
-    public PublicArtistController(UserRepository users, GalleryArtworkRepository artworks,
+    public PublicArtistController(UserRepository users, GalleryArtworkRepository artworks, ArtistReviewRepository reviews,
             @Value("${app.upload.dir:./artmanager-uploads}") String uploadDir) {
-        this.users = users; this.artworks = artworks;
+        this.users = users; this.artworks = artworks; this.reviews = reviews;
         this.uploadStorage = Paths.get(uploadDir).toAbsolutePath().normalize();
         this.avatarStorage = uploadStorage.resolve("avatars").normalize();
     }
-    public record ArtistCard(Long id, String displayName, String bio, boolean avatarAvailable) {}
+    public record ArtistCard(Long id, String displayName, String bio, boolean avatarAvailable, double averageRating, long reviewCount) {}
     public record ArtistArtwork(Long id, String title, String description, String filename,
             String contentType, java.time.Instant createdAt) {}
     public record ArtistProfile(Long id, String displayName, String bio, String contactInfo,
-            boolean avatarAvailable, List<ArtistArtwork> gallery) {}
+            boolean avatarAvailable, List<ArtistArtwork> gallery, double averageRating, long reviewCount) {}
 
     @GetMapping
     public List<ArtistCard> list() {
@@ -47,6 +51,15 @@ public class PublicArtistController {
         return new ArtistProfile(a.getId(), a.getDisplayName(), a.getBio(), a.getContactInfo(),
             a.getAvatarStoredFilename() != null, gallery);
     }
+
+    @GetMapping("/{id}/reviews")
+    public List<ArtistReviewView> artistReviews(@PathVariable Long id) {
+        artist(id);
+        return reviews.findAllByArtist_IdOrderByCreatedAtDesc(id).stream()
+            .map(r -> new ArtistReviewView(r.getId(), r.getClient().getDisplayName(),
+                r.getOrder().getTitle(), r.getRating(), r.getComment(), r.getCreatedAt())).toList();
+    }
+
     @GetMapping("/{id}/avatar")
     public ResponseEntity<Resource> avatar(@PathVariable Long id) throws IOException {
         AppUser a = artist(id);
