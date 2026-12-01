@@ -1,0 +1,81 @@
+package com.artmanager.server.order;
+
+import com.artmanager.server.user.AppUser;
+import jakarta.persistence.*;
+import java.time.Instant;
+
+@Entity
+@Table(name = "commission_orders")
+public class CommissionOrder {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "client_id", nullable = false)
+    private AppUser client;
+
+    @Column(nullable = false, length = 120)
+    private String title;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 32)
+    private OrderType orderType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private BackgroundType backgroundType;
+
+    @Column(nullable = false, length = 4000)
+    private String description;
+
+    @Column(length = 2000)
+    private String characterDetails;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 32)
+    private OrderStatus status = OrderStatus.NEW;
+
+    @Column(nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(nullable = false)
+    private Instant updatedAt;
+
+    protected CommissionOrder() {}
+
+    public CommissionOrder(AppUser client, String title, OrderType orderType,
+                           BackgroundType backgroundType, String description,
+                           String characterDetails) {
+        this.client = client;
+        this.title = title;
+        this.orderType = orderType;
+        this.backgroundType = backgroundType;
+        this.description = description;
+        this.characterDetails = characterDetails;
+    }
+
+    @PrePersist
+    void onCreate() {
+        Instant now = Instant.now();
+        createdAt = now;
+        updatedAt = now;
+    }
+
+    @PreUpdate
+    void onUpdate() {
+        updatedAt = Instant.now();
+    }
+
+    public Long getId() { return id; }
+    public AppUser getClient() { return client; }
+    public String getTitle() { return title; }
+    public OrderType getOrderType() { return orderType; }
+    public BackgroundType getBackgroundType() { return backgroundType; }
+    public String getDescription() { return description; }
+    public String getCharacterDetails() { return characterDetails; }
+    public OrderStatus getStatus() { return status; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public void setStatus(OrderStatus status) { this.status = status; }
+}
