@@ -2,6 +2,10 @@ package com.artmanager.android;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.content.Intent;
+import android.net.Uri;
+import android.graphics.BitmapFactory;
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -98,6 +102,7 @@ public class MainActivity extends Activity {
   String bio=p.optString("bio",""), contacts=p.optString("contactInfo","");
   addInfo("О себе",bio.trim().isEmpty()?"Пока ничего не указано":bio); addInfo("Контакты",contacts.trim().isEmpty()?"Не указаны":contacts); addInfo("Сервер",apiUrl);
   TextView note=message(); note.setText("Общий аккаунт: заказы синхронизируются через сервер ArtManager."); content.addView(note);
+  if("CLIENT".equals(userRole)){Button create=button("＋ Создать заказ");content.addView(create);create.setOnClickListener(v->showCreateOrder());}
   Button orders=button("Мои заказы"); content.addView(orders); orders.setOnClickListener(v->loadOrders());
   Button logout=button("Выйти из аккаунта"); content.addView(logout); logout.setOnClickListener(v->{accessToken=null;showAuthScreen();});
  }
@@ -105,6 +110,7 @@ public class MainActivity extends Activity {
  private void loadOrders() {
   buildPage("Мои заказы","Твои проекты и их текущие статусы");
   feedback=message(); feedback.setText("Загружаем заказы…"); content.addView(feedback);
+  if("CLIENT".equals(userRole)){Button create=button("＋ Создать заказ");content.addView(create);create.setOnClickListener(v->showCreateOrder());}
   Button refresh=button("Обновить список"); content.addView(refresh); refresh.setOnClickListener(v->loadOrders());
   executor.execute(()->{try{JSONArray items=Api.requestArray(apiUrl,"GET","/api/orders",null,accessToken);runOnUiThread(()->renderOrders(items));}
    catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
@@ -128,10 +134,10 @@ public class MainActivity extends Activity {
  private void loadOrder(long id) {
   currentOrderId=id;buildPage("Заказ №"+id,"Подробности проекта");
   feedback=message();feedback.setText("Загружаем заказ…");content.addView(feedback);
-  executor.execute(()->{try{JSONObject order=Api.request(apiUrl,"GET","/api/orders/"+id,null,accessToken);JSONArray messages=Api.requestArray(apiUrl,"GET","/api/orders/"+id+"/messages",null,accessToken);runOnUiThread(()->renderOrder(order,messages));}
+  executor.execute(()->{try{JSONObject order=Api.request(apiUrl,"GET","/api/orders/"+id,null,accessToken);JSONArray messages=Api.requestArray(apiUrl,"GET","/api/orders/"+id+"/messages",null,accessToken);JSONArray refs=Api.requestArray(apiUrl,"GET","/api/orders/"+id+"/references",null,accessToken);runOnUiThread(()->renderOrder(order,messages,refs));}
    catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
  }
- private void renderOrder(JSONObject o,JSONArray messages) {
+ private void renderOrder(JSONObject o,JSONArray messages,JSONArray refs) {
   currentOrder=o;content.removeView(feedback);
   addInfo("Название",o.optString("title","—"));addInfo("Статус",statusName(o.optString("status","")));
   addInfo("Тип работы",typeName(o.optString("orderType",""))+" · "+("DETAILED".equals(o.optString("backgroundType"))?"Детализированный фон":"Без фона"));
@@ -141,6 +147,9 @@ public class MainActivity extends Activity {
   addInfo("Стоимость",o.isNull("agreedPrice")?"Не указана":o.optString("agreedPrice")+" ₽");
   String due=o.optString("dueDate","");addInfo("Срок",due.isEmpty()?"Пока не назначен":due);
   if("ARTIST".equals(userRole))renderStatusActions(o);
+  TextView refTitle=label("Референсы и изображения",17,true);content.addView(refTitle);
+  Button upload=button("＋ Прикрепить изображение");content.addView(upload);upload.setOnClickListener(v->pickReference());
+  renderReferences(refs);
   Button chat=button("Перейти к переписке");content.addView(chat);chat.setOnClickListener(v->showChat(messages));
   Button back=button("← К списку заказов");content.addView(back);back.setOnClickListener(v->loadOrders());
  }
@@ -184,6 +193,57 @@ public class MainActivity extends Activity {
    LinearLayout.LayoutParams lp=matchWrap();lp.bottomMargin=dp(8);box.addView(bubble,lp);
   }
  }
+
+ private void showCreateOrder() {
+  buildPage("Новый заказ","Выбери художника и опиши свою идею");
+  feedback=message();feedback.setText("Загружаем художников и прайс-листы…");content.addView(feedback);
+  executor.execute(()->{try{JSONArray artists=Api.requestArray(apiUrl,"GET","/api/artists",null,null);JSONArray prices=Api.requestArray(apiUrl,"GET","/api/prices",null,accessToken);runOnUiThread(()->renderCreateOrder(artists,prices));}
+   catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
+ }
+ private void renderCreateOrder(JSONArray artists,JSONArray prices) {
+  content.removeView(feedback);
+  if(artists.length()==0){content.addView(message());toast("Пока нет доступных художников.");return;}
+  EditText title=field("Название заказа","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+  EditText description=field("Опиши, что нужно нарисовать","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+  EditText character=field("Персонаж и дополнительные детали (необязательно)","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+  content.addView(title);content.addView(label("Художник",14,true));
+  Spinner artistSpinner=spinner();String[] artistNames=new String[artists.length()];
+  for(int i=0;i<artists.length();i++){JSONObject a=artists.optJSONObject(i);artistNames[i]=a==null?"Художник":a.optString("displayName","Художник");}
+  setSpinner(artistSpinner,artistNames);content.addView(artistSpinner);
+  content.addView(label("Услуга из прайс-листа",14,true));
+  Spinner priceSpinner=spinner();String[] priceNames=new String[prices.length()+1];priceNames[0]="Без выбранной услуги";
+  for(int i=0;i<prices.length();i++){JSONObject p=prices.optJSONObject(i);priceNames[i+1]=p==null?"Услуга":p.optString("title","Услуга")+" — "+p.optString("price")+" ₽";}
+  setSpinner(priceSpinner,priceNames);content.addView(priceSpinner);
+  content.addView(label("Тип работы",14,true));Spinner typeSpinner=spinner();setSpinner(typeSpinner,new String[]{"Скетч","Лайнарт","Цветная работа","Полная иллюстрация"});content.addView(typeSpinner);
+  content.addView(label("Фон",14,true));Spinner bgSpinner=spinner();setSpinner(bgSpinner,new String[]{"Без фона","Детализированный"});content.addView(bgSpinner);
+  priceSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+   @Override public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){if(pos>0){JSONObject item=prices.optJSONObject(pos-1);if(item!=null){typeSpinner.setSelection(typeIndex(item.optString("orderType","SKETCH")));bgSpinner.setSelection("DETAILED".equals(item.optString("backgroundType"))?1:0);}}}
+   @Override public void onNothingSelected(android.widget.AdapterView<?> p){}
+  });
+  Button send=button("Отправить заказ");content.addView(send);
+  send.setOnClickListener(v->{String t=title.getText().toString().trim(),d=description.getText().toString().trim();if(t.isEmpty()||d.isEmpty()){toast("Заполни название и описание заказа.");return;}
+   JSONObject artist=artists.optJSONObject(artistSpinner.getSelectedItemPosition());if(artist==null)return;
+   String[] types={"SKETCH","LINEART","FULL_COLOR","FULL_ILLUSTRATION"};
+   JSONObject body=new JSONObject();try{body.put("title",t);body.put("description",d);body.put("characterDetails",character.getText().toString().trim());body.put("artistId",artist.optLong("id"));body.put("orderType",types[typeSpinner.getSelectedItemPosition()]);body.put("backgroundType",bgSpinner.getSelectedItemPosition()==1?"DETAILED":"NONE");
+    int selected=priceSpinner.getSelectedItemPosition();if(selected>0){JSONObject price=prices.optJSONObject(selected-1);if(price!=null)body.put("priceItemId",price.optLong("id"));}
+   }catch(Exception ex){toast("Не удалось подготовить заказ.");return;}
+   send.setEnabled(false);executor.execute(()->{try{JSONObject created=Api.request(apiUrl,"POST","/api/orders",body,accessToken);long id=created.optLong("id");runOnUiThread(()->{toast("Заказ создан! Теперь можно прикрепить референсы.");loadOrder(id);});}
+    catch(Exception ex){runOnUiThread(()->{send.setEnabled(true);toast(friendlyError(ex));});}});
+  });
+  Button cancel=button("← Назад");content.addView(cancel);cancel.setOnClickListener(v->showProfileFromOrders());
+ }
+ private void showProfileFromOrders(){loadOrders();}
+ private int typeIndex(String value){switch(value){case "LINEART":return 1;case "FULL_COLOR":return 2;case "FULL_ILLUSTRATION":return 3;default:return 0;}}
+ private Spinner spinner(){Spinner s=new Spinner(this);s.setBackgroundColor(CARD);return s;}
+ private void setSpinner(Spinner s,String[] values){ArrayAdapter<String>a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(a);}
+ private void pickReference(){Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("image/*");startActivityForResult(intent,4102);}
+ @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){super.onActivityResult(requestCode,resultCode,data);if(requestCode==4102&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){Uri uri=data.getData();toast("Загружаем изображение…");executor.execute(()->{try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){if(in==null)throw new IOException("Не удалось открыть изображение.");byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){out.write(buffer,0,n);if(out.size()>10*1024*1024)throw new IOException("Максимальный размер изображения — 10 МБ.");}String name="reference.jpg";String mime=getContentResolver().getType(uri);if(mime==null)mime="image/jpeg";Api.upload(apiUrl,"/api/orders/"+currentOrderId+"/references",out.toByteArray(),name,mime,accessToken);runOnUiThread(()->{toast("Референс прикреплён!");loadOrder(currentOrderId);});}
+   catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});}}
+ private void renderReferences(JSONArray refs){if(refs.length()==0){content.addView(label("Пока нет прикреплённых изображений.",13,false));return;}
+  for(int i=0;i<refs.length();i++){JSONObject ref=refs.optJSONObject(i);if(ref==null)continue;long id=ref.optLong("id");Button open=button("Изображение: "+ref.optString("filename","референс"));content.addView(open);open.setOnClickListener(v->previewReference(id,ref.optString("filename","Референс")));}}
+ private void previewReference(long id,String filename){toast("Загружаем изображение…");executor.execute(()->{try{byte[] bytes=Api.download(apiUrl,"/api/orders/"+currentOrderId+"/references/"+id+"/file",accessToken);android.graphics.Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length);runOnUiThread(()->{if(bitmap==null){toast("Не удалось открыть изображение.");return;}ImageView image=new ImageView(this);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);image.setMaxHeight(dp(520));new AlertDialog.Builder(this).setTitle(filename).setView(image).setPositiveButton("Закрыть",null).show();});}
+  catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});}
+
  private String statusName(String s){switch(s){case "NEW":return "Новый";case "ACCEPTED":return "Принят";case "IN_PROGRESS":return "В работе";case "WAITING_FOR_CLIENT":return "Ожидает ответа клиента";case "COMPLETED":return "Завершён";case "CANCELLED":return "Отменён";default:return s;}}
  private String typeName(String s){switch(s){case "SKETCH":return "Скетч";case "LINEART":return "Лайнарт";case "FULL_COLOR":return "Цветная работа";case "FULL_ILLUSTRATION":return "Полная иллюстрация";default:return s;}}
  private LinearLayout card(){LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(12),dp(12),dp(12),dp(12));box.setBackgroundColor(BG);return box;}
@@ -224,6 +284,19 @@ public class MainActivity extends Activity {
    java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(base+path).openConnection();c.setRequestMethod(method);c.setConnectTimeout(15000);c.setReadTimeout(15000);c.setRequestProperty("Accept","application/json");
    if(token!=null&&!token.trim().isEmpty())c.setRequestProperty("Authorization","Bearer "+token);return c;
   }
+
+  static byte[] download(String base,String path,String token)throws Exception{
+   java.net.HttpURLConnection c=null;try{c=open(base,"GET",path,token);int status=c.getResponseCode();if(status<200||status>=300)throw new IOException("Не удалось загрузить файл: HTTP "+status);try(java.io.InputStream in=c.getInputStream();java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toByteArray();}}
+   finally{if(c!=null)c.disconnect();}
+  }
+  static JSONObject upload(String base,String path,byte[] bytes,String filename,String mime,String token)throws Exception{
+   String boundary="ArtManagerBoundary"+System.currentTimeMillis();java.net.HttpURLConnection c=null;
+   try{c=open(base,"POST",path,token);c.setDoOutput(true);c.setRequestProperty("Content-Type","multipart/form-data; boundary="+boundary);
+    try(java.io.OutputStream out=c.getOutputStream()){out.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+filename+"\"\r\nContent-Type: "+mime+"\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));out.write(bytes);out.write(("\r\n--"+boundary+"--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+    return new JSONObject(read(c));
+   }finally{if(c!=null)c.disconnect();}
+  }
+
   static JSONObject request(String base,String method,String path,JSONObject body,String token)throws Exception{
    java.net.HttpURLConnection c=null;try{c=open(base,method,path,token);if(body!=null){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json; charset=utf-8");try(java.io.OutputStream o=c.getOutputStream()){o.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}}
     String response=read(c);return response.trim().isEmpty()?new JSONObject():new JSONObject(response);
