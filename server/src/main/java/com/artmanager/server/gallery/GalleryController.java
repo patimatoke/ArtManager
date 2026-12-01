@@ -37,21 +37,17 @@ public class GalleryController {
     public record ArtworkResponse(Long id, String title, String description, String filename,
             String contentType, long sizeBytes, String artistName, Instant createdAt,
             boolean publicVisible, boolean featured, int displayOrder) {
-    }
-    public record PresentationRequest(boolean publicVisible, boolean featured, int displayOrder) {
-    }
-    public record ArtworkResponseLegacy(Long id, String title, String description, String filename,
-            String contentType, long sizeBytes, String artistName, Instant createdAt) {
         static ArtworkResponse from(GalleryArtwork a) {
             return new ArtworkResponse(a.getId(), a.getTitle(), a.getDescription(), a.getOriginalFilename(),
                 a.getContentType(), a.getSizeBytes(), a.getArtist().getDisplayName(), a.getCreatedAt(),
                 a.isPublicVisible(), a.isFeatured(), a.getDisplayOrder());
         }
     }
+    public record PresentationRequest(boolean publicVisible, boolean featured, int displayOrder) {
+    }
 
     @GetMapping
     public List<ArtworkResponse> list(Authentication auth) {
-        currentUser(auth);
         AppUser viewer = currentUser(auth);
         List<GalleryArtwork> rows = viewer.getRole() == UserRole.ARTIST
             ? artworks.findAllByArtist_IdOrderByCreatedAtDesc(viewer.getId())

@@ -771,10 +771,15 @@ public class ArtManagerApp extends Application {
         Button refresh = new Button("Обновить галерею");
         Button open = new Button("Открыть работу");
         Button remove = new Button("Удалить мою работу");
-        Button toggleVisibility = new Button("Скрыть / показать");
-        Button toggleFeatured = new Button("☆ В избранное");
-        Button moveUp = new Button("↑ Выше");
-        Button moveDown = new Button("↓ Ниже");
+        TextField title = field("Название работы");
+        TextArea description = new TextArea();
+        description.setPromptText("Короткое описание (необязательно)");
+        description.setPrefRowCount(2);
+        Button publish = new Button("Опубликовать работу");
+        boolean artist = "ARTIST".equals(currentUser.get("role"));
+        Runnable reload = () -> runAsync(
+            () -> mapper.readValue(api.get("/api/gallery"), new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> items.getItems().setAll(rows), feedback);
         CheckBox visibility = new CheckBox("Показывать в публичном портфолио");
         CheckBox featured = new CheckBox("Отметить как избранную работу");
         TextField displayOrder = field("Порядок (0 — сначала)");
@@ -799,6 +804,7 @@ public class ArtManagerApp extends Application {
             featured.setSelected(Boolean.TRUE.equals(selected.get("featured")));
             displayOrder.setText(String.valueOf(selected.getOrDefault("displayOrder", 0)));
         });
+        Button toggleVisibility = new Button("Скрыть / показать");
         toggleVisibility.setOnAction(e -> {
             Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
             if (selected == null) { feedback.setText("Сначала выберите работу."); return; }
@@ -806,29 +812,23 @@ public class ArtManagerApp extends Application {
             visibility.setSelected(!visibility.isSelected());
             applyPresentation.run();
         });
+        Button toggleFeatured = new Button("☆ В избранное");
         toggleFeatured.setOnAction(e -> {
             Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
             if (selected == null) { feedback.setText("Сначала выберите работу."); return; }
             featured.setSelected(!Boolean.TRUE.equals(selected.get("featured")));
             applyPresentation.run();
         });
+        Button moveUp = new Button("↑ Выше");
         moveUp.setOnAction(e -> {
             try { displayOrder.setText(String.valueOf(Math.max(0, Integer.parseInt(displayOrder.getText()) - 1))); applyPresentation.run(); }
             catch (NumberFormatException ex) { feedback.setText("Порядок должен быть целым числом."); }
         });
+        Button moveDown = new Button("↓ Ниже");
         moveDown.setOnAction(e -> {
             try { displayOrder.setText(String.valueOf(Integer.parseInt(displayOrder.getText()) + 1)); applyPresentation.run(); }
             catch (NumberFormatException ex) { feedback.setText("Порядок должен быть целым числом."); }
         });
-        TextField title = field("Название работы");
-        TextArea description = new TextArea();
-        description.setPromptText("Короткое описание (необязательно)");
-        description.setPrefRowCount(2);
-        Button publish = new Button("Опубликовать работу");
-        boolean artist = "ARTIST".equals(currentUser.get("role"));
-        Runnable reload = () -> runAsync(
-            () -> mapper.readValue(api.get("/api/gallery"), new TypeReference<List<Map<String,Object>>>(){}),
-            rows -> items.getItems().setAll(rows), feedback);
         refresh.setOnAction(e -> reload.run());
         open.setOnAction(e -> {
             Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
