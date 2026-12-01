@@ -591,12 +591,13 @@ public class ArtManagerApp extends Application {
                 taglineView.setStyle("-fx-font-size:15px;-fx-text-fill:#b49aa5;");
                 Label specializationView = new Label(data.get("specialization") == null ? "" : "Направление: " + data.get("specialization"));
                 String accentColor = Objects.toString(data.get("accentColor"), "#482b36");
-                name.setStyle("-fx-font-size:20px;-fx-font-weight:bold;-fx-text-fill:" + accentColor + ";");
+                name.setStyle("-fx-font-size:24px;-fx-font-weight:bold;-fx-text-fill:" + accentColor + ";");
                 ImageView coverView = new ImageView();
                 coverView.setFitWidth(720); coverView.setFitHeight(170);
                 coverView.setPreserveRatio(true); coverView.setSmooth(true);
                 StackPane coverFrame = new StackPane(coverView);
-                coverFrame.setMinHeight(120);
+                coverFrame.setMinHeight(145);
+                coverFrame.setMaxWidth(Double.MAX_VALUE);
                 coverFrame.setStyle("-fx-background-color:#211b21;-fx-background-radius:10;-fx-border-color:" + accentColor + ";-fx-border-radius:10;");
                 Label ratingSummary = new Label("Рейтинг: " + (((Number)data.getOrDefault("reviewCount",0)).longValue()==0
                     ? "пока нет отзывов" : String.format(Locale.ROOT, "%.1f / 5 · %s отзывов",
@@ -614,54 +615,92 @@ public class ArtManagerApp extends Application {
                     }
                 }, feedback);
                 List<Map<String,Object>> gallery = (List<Map<String,Object>>) data.get("gallery");
+                List<Map<String,Object>> safeGallery = gallery == null ? List.of() : gallery;
                 TilePane portfolioGrid = new TilePane();
-                portfolioGrid.setHgap(12);
-                portfolioGrid.setVgap(12);
+                portfolioGrid.setHgap(14);
+                portfolioGrid.setVgap(14);
                 portfolioGrid.setPrefColumns(3);
-                portfolioGrid.setPrefTileWidth(185);
-                for (Map<String,Object> work : gallery == null ? List.<Map<String,Object>>of() : gallery) {
+                portfolioGrid.setPrefTileWidth(205);
+                TextField portfolioSearch = field("Найти работу по названию");
+                ComboBox<String> portfolioCategory = new ComboBox<>();
+                portfolioCategory.getItems().addAll("Все категории", "Персонажи", "Портреты", "Фэнтези", "Чиби", "Фоны", "Другое");
+                portfolioCategory.setValue("Все категории");
+                Label portfolioCount = new Label();
+                portfolioCount.setStyle("-fx-text-fill:#a994a0;");
+                List<VBox> portfolioCards = new ArrayList<>();
+                Runnable filterPortfolio = () -> {
+                    String query = portfolioSearch.getText() == null ? "" : portfolioSearch.getText().trim().toLowerCase(Locale.ROOT);
+                    String selectedCategory = portfolioCategory.getValue();
+                    List<VBox> visibleCards = new ArrayList<>();
+                    for (int index = 0; index < portfolioCards.size(); index++) {
+                        Map<String,Object> work = safeGallery.get(index);
+                        String titleText = Objects.toString(work.get("title"), "");
+                        String categoryText = Objects.toString(work.get("category"), "");
+                        boolean matchesCategory = selectedCategory == null || "Все категории".equals(selectedCategory)
+                            || selectedCategory.equals(categoryText);
+                        boolean matchesQuery = query.isEmpty() || titleText.toLowerCase(Locale.ROOT).contains(query)
+                            || Objects.toString(work.get("description"), "").toLowerCase(Locale.ROOT).contains(query);
+                        if (matchesCategory && matchesQuery) visibleCards.add(portfolioCards.get(index));
+                    }
+                    portfolioGrid.getChildren().setAll(visibleCards);
+                    portfolioCount.setText("Показано " + visibleCards.size() + " из " + safeGallery.size() + " работ");
+                    if (visibleCards.isEmpty()) portfolioGrid.getChildren().add(new Label(
+                        safeGallery.isEmpty() ? "Художник пока не опубликовал работы." : "По этому фильтру работ не найдено."));
+                };
+                for (Map<String,Object> work : safeGallery) {
                     Long workId = ((Number) work.get("id")).longValue();
                     String filename = String.valueOf(work.get("filename"));
                     ImageView thumbnail = new ImageView();
-                    thumbnail.setFitWidth(165);
-                    thumbnail.setFitHeight(125);
+                    thumbnail.setFitWidth(183);
+                    thumbnail.setFitHeight(150);
                     thumbnail.setPreserveRatio(true);
                     thumbnail.setSmooth(true);
                     StackPane imageFrame = new StackPane(thumbnail, new Label("Загрузка…"));
-                    imageFrame.setMinHeight(130);
-                    imageFrame.setStyle("-fx-background-color:#211b21;-fx-background-radius:9;");
+                    imageFrame.setMinHeight(154);
+                    imageFrame.setStyle("-fx-background-color:#211b21;-fx-background-radius:10;");
                     Label workTitle = new Label(String.valueOf(work.get("title")));
                     workTitle.setWrapText(true);
-                    workTitle.setStyle("-fx-font-weight:bold;-fx-text-fill:#d8cfd2;");
+                    workTitle.setStyle("-fx-font-size:13px;-fx-font-weight:bold;-fx-text-fill:#e0d6da;");
+                    String categoryText = Objects.toString(work.get("category"), "Без категории");
+                    Label categoryChip = new Label(categoryText);
+                    categoryChip.setStyle("-fx-background-color:#35212a;-fx-text-fill:#d8cfd2;-fx-background-radius:12;-fx-padding:4 9 4 9;-fx-font-size:10px;");
+                    Label featuredChip = new Label(Boolean.TRUE.equals(work.get("featured")) ? "★ ИЗБРАННОЕ" : "");
+                    featuredChip.setStyle("-fx-text-fill:#c4a6b2;-fx-font-size:10px;-fx-font-weight:bold;");
+                    HBox cardMeta = new HBox(7, categoryChip, featuredChip);
                     Label workDescription = new Label(work.get("description") == null ? "" : String.valueOf(work.get("description")));
                     workDescription.setWrapText(true);
+                    workDescription.setMaxHeight(42);
                     workDescription.setStyle("-fx-text-fill:#a994a0;-fx-font-size:11px;");
-                    VBox workCard = new VBox(7, imageFrame, workTitle, workDescription);
-                    workCard.setPadding(new Insets(9));
-                    workCard.setPrefWidth(185);
-                    workCard.setStyle("-fx-background-color:#1d191e;-fx-background-radius:11;-fx-border-color:#482b36;-fx-border-radius:11;-fx-cursor:hand;");
+                    VBox workCard = new VBox(8, imageFrame, cardMeta, workTitle, workDescription);
+                    workCard.setPadding(new Insets(10));
+                    workCard.setPrefWidth(205);
+                    workCard.setStyle("-fx-background-color:#1d191e;-fx-background-radius:13;-fx-border-color:#40313a;-fx-border-radius:13;-fx-cursor:hand;");
                     workCard.setOnMouseClicked(ev -> runAsync(
                         () -> api.getBytes("/api/artists/" + id + "/gallery/" + workId + "/file"),
                         bytes -> showReferencePreview(filename, bytes), feedback));
-                    portfolioGrid.getChildren().add(workCard);
+                    portfolioCards.add(workCard);
                     runAsync(() -> api.getBytes("/api/artists/" + id + "/gallery/" + workId + "/file"),
                         bytes -> {
-                            Image image = new Image(new ByteArrayInputStream(bytes), 165, 125, true, true);
+                            Image image = new Image(new ByteArrayInputStream(bytes), 183, 150, true, true);
                             if (!image.isError()) {
                                 thumbnail.setImage(image);
                                 imageFrame.getChildren().setAll(thumbnail);
                             } else imageFrame.getChildren().setAll(new Label("Не удалось загрузить"));
                         }, feedback);
                 }
-                if (portfolioGrid.getChildren().isEmpty()) portfolioGrid.getChildren().add(new Label("Художник пока не опубликовал работы."));
+                portfolioSearch.textProperty().addListener((o, old, value) -> filterPortfolio.run());
+                portfolioCategory.setOnAction(ev -> filterPortfolio.run());
+                filterPortfolio.run();
                 Button orderFromArtist = new Button("Заказать у этого художника");
                 orderFromArtist.setOnAction(ev -> showCreateOrder(ordersList, details, id));
                 Button artistFaq = new Button("Частые вопросы этого художника");
                 artistFaq.setOnAction(ev -> showFaq(details, id, false));
-                Label portfolioHeading = new Label("Портфолио · " + (gallery == null ? 0 : gallery.size()) + " работ");
+                Label portfolioHeading = new Label("Портфолио");
+                portfolioHeading.setStyle("-fx-font-size:19px;-fx-font-weight:bold;-fx-text-fill:#e0d6da;");
+                VBox portfolioControls = new VBox(7, new HBox(9, portfolioSearch, portfolioCategory), portfolioCount);
                 profile.getChildren().setAll(coverFrame, name, taglineView, specializationView, bio, contact, ratingSummary, orderFromArtist,
                     new Separator(), new Label("Отзывы клиентов"), reviewList,
-                    new Separator(), portfolioHeading, portfolioGrid, artistFaq);
+                    new Separator(), portfolioHeading, portfolioControls, portfolioGrid, artistFaq);
                 if (Boolean.TRUE.equals(data.get("coverAvailable"))) {
                     runAsync(() -> api.getBytes("/api/artists/" + id + "/cover"),
                         bytes -> {
