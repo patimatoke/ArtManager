@@ -9,9 +9,12 @@ import javafx.geometry.*;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import java.io.File;
+import java.io.ByteArrayInputStream;
 import java.util.*;
 
 public class ArtManagerApp extends Application {
@@ -187,8 +190,46 @@ public class ArtManagerApp extends Application {
     }
     private void loadReferences(Long id,VBox box) {
         runAsync(() -> mapper.readValue(api.get("/api/orders/"+id+"/references"),new TypeReference<List<Map<String,Object>>>(){}),
-            rows -> { box.getChildren().clear(); for(Map<String,Object> r:rows) box.getChildren().add(
-                new Label(r.get("filename")+" · "+r.get("sizeBytes")+" bytes · ID "+r.get("id"))); },status);
+            rows -> {
+                box.getChildren().clear();
+                if (rows.isEmpty()) {
+                    box.getChildren().add(new Label("Референсов пока нет."));
+                    return;
+                }
+                for (Map<String,Object> reference : rows) {
+                    Long referenceId = ((Number) reference.get("id")).longValue();
+                    String filename = String.valueOf(reference.get("filename"));
+                    Label details = new Label(filename + " · " + reference.get("sizeBytes") + " байт");
+                    Button preview = new Button("Открыть изображение");
+                    preview.setOnAction(e -> runAsync(
+                        () -> api.getBytes("/api/orders/" + id + "/references/" + referenceId + "/file"),
+                        bytes -> showReferencePreview(filename, bytes), status));
+                    HBox row = new HBox(10, details, preview);
+                    row.setAlignment(Pos.CENTER_LEFT);
+                    box.getChildren().add(row);
+                }
+            },status);
+    }
+
+    private void showReferencePreview(String filename, byte[] bytes) {
+        Image image = new Image(new ByteArrayInputStream(bytes));
+        if (image.isError()) {
+            status.setText("Не удалось открыть изображение: " + filename);
+            return;
+        }
+        ImageView view = new ImageView(image);
+        view.setPreserveRatio(true);
+        view.setSmooth(true);
+        view.setFitWidth(1000);
+        view.setFitHeight(720);
+        ScrollPane scroll = new ScrollPane(view);
+        scroll.setFitToWidth(true);
+        scroll.setFitToHeight(true);
+        Stage previewStage = new Stage();
+        previewStage.initOwner(stage);
+        previewStage.setTitle("Референс: " + filename);
+        previewStage.setScene(new Scene(new StackPane(scroll), 900, 650));
+        previewStage.show();
     }
     private void loadHistory(Long id,VBox box) {
         runAsync(() -> mapper.readValue(api.get("/api/orders/"+id+"/history"),new TypeReference<List<Map<String,Object>>>(){}),

@@ -66,6 +66,16 @@ public class ApiClient {
         if (response.statusCode() >= 400)
             throw new IllegalStateException("HTTP " + response.statusCode() + ": " + response.body());
     }
+    public byte[] getBytes(String path) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(API_URL + path)).GET();
+        if (accessToken != null) request.header("Authorization", "Bearer " + accessToken);
+        HttpResponse<byte[]> response = client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+        if (response.statusCode() >= 400) {
+            String message = new String(response.body(), StandardCharsets.UTF_8);
+            throw new IllegalStateException("HTTP " + response.statusCode() + ": " + message);
+        }
+        return response.body();
+    }
     public void setAccessToken(String token) { accessToken = token; }
     public boolean isSignedIn() { return accessToken != null && !accessToken.isBlank(); }
     public void clearAccessToken() { accessToken = null; }
