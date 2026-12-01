@@ -145,11 +145,15 @@ public class ArtManagerApp extends Application {
             BorderPane.setMargin(details,new Insets(15,18,15,10));
             Scene scene = new Scene(root, 1180, 780); applyTheme(scene); stage.setScene(scene);
         } else {
+            Button overview = new Button("Обзор");
+            overview.setOnAction(e -> showArtistOverview(details));
+            Button calendar = new Button("Календарь заказов");
+            calendar.setOnAction(e -> showArtistCalendar(details));
             Button managePrices = new Button("Прайс-лист");
             managePrices.setOnAction(e -> showPriceManager(details));
             Button gallery = new Button("Галерея");
             gallery.setOnAction(e -> showGallery(details));
-            VBox left = new VBox(14,refresh,managePrices,gallery,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
+            VBox left = new VBox(14,refresh,overview,calendar,managePrices,gallery,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
             root.setLeft(left); BorderPane.setMargin(left,new Insets(12,10,15,18)); root.setCenter(details);
@@ -197,6 +201,126 @@ public class ArtManagerApp extends Application {
             filtered.sort((a,b) -> Long.compare(((Number)b.get("id")).longValue(), ((Number)a.get("id")).longValue()));
         }
         list.getItems().setAll(filtered);
+    }
+
+
+    private void showArtistOverview(VBox details) {
+        long total = cachedOrders.size();
+        long active = cachedOrders.stream().filter(o -> List.of("NEW","ACCEPTED","IN_PROGRESS","WAITING_FOR_CLIENT")
+            .contains(String.valueOf(o.get("status")))).count();
+        long inProgress = countOrders("IN_PROGRESS");
+        long waiting = countOrders("WAITING_FOR_CLIENT");
+        long completed = countOrders("COMPLETED");
+        long overdue = cachedOrders.stream().filter(o -> isActive(o) && isOverdue(o)).count();
+        long dueSoon = cachedOrders.stream().filter(o -> isActive(o) && isDueSoon(o)).count();
+
+        Label heading = new Label("Рабочее пространство художника");
+        heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
+        Label subtitle = new Label("Краткая сводка по заказам и текущей загрузке.");
+        HBox first = new HBox(12,
+            metricCard("Всего заказов", total),
+            metricCard("Активные", active),
+            metricCard("В работе", inProgress));
+        HBox second = new HBox(12,
+            metricCard("Ждут клиента", waiting),
+            metricCard("Завершено", completed),
+            metricCard("Скоро срок", dueSoon));
+        VBox warning = metricCard("Просрочено", overdue);
+        warning.setStyle("-fx-background-color:#38232b;-fx-background-radius:10;-fx-padding:16;");
+        Label note = new Label("Просроченным считается активный заказ, у которого плановая дата уже прошла.");
+        note.setWrapText(true);
+        Button refresh = new Button("Обновить статистику");
+        refresh.setOnAction(e -> runAsync(
+            () -> mapper.readValue(api.get("/api/orders"), new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> { cachedOrders = new ArrayList<>(rows); showArtistOverview(details); }, status));
+        details.getChildren().setAll(heading,subtitle,first,second,warning,note,refresh,status);
+    }
+
+    private VBox metricCard(String caption, long value) {
+        Label number = new Label(String.valueOf(value));
+        number.setStyle("-fx-font-size:27px;-fx-font-weight:bold;-fx-text-fill:#d8cfd2;");
+        Label name = new Label(caption);
+        name.setStyle("-fx-text-fill:#b49aa5;");
+        VBox card = new VBox(7,number,name);
+        card.setMinWidth(145);
+        card.setPadding(new Insets(16));
+        card.setStyle("-fx-background-color:#1d191e;-fx-background-radius:10;");
+        return card;
+    }
+
+    private long countOrders(String wantedStatus) {
+        return cachedOrders.stream().filter(o -> wantedStatus.equals(String.valueOf(o.get("status")))).count();
+    }
+
+    private boolean isActive(Map<String,Object> order) {
+        return List.of("NEW","ACCEPTED","IN_PROGRESS","WAITING_FOR_CLIENT")
+            .contains(String.valueOf(order.get("status")));
+    }
+
+    private boolean isOverdue(Map<String,Object> order) {
+        java.time.LocalDate date = orderDate(order);
+        return date != null && date.isBefore(java.time.LocalDate.now());
+    }
+
+    private boolean isDueSoon(Map<String,Object> order) {
+        java.time.LocalDate date = orderDate(order);
+        java.time.LocalDate today = java.time.LocalDate.now();
+        return date != null && !date.isBefore(today) && !date.isAfter(today.plusDays(7));
+    }
+
+    private java.time.LocalDate orderDate(Map<String,Object> order) {
+        Object value = order.get("dueDate");
+        if (value == null || String.valueOf(value).isBlank()) return null;
+        try { return java.time.LocalDate.parse(String.valueOf(value)); }
+        catch (java.time.format.DateTimeParseException ex) { return null; }
+    }
+
+    private void showArtistCalendar(VBox details) {
+        Label heading = new Label("Календарь заказов");
+        heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
+        Label hint = new Label("Выберите дату, чтобы увидеть заказы, запланированные на этот день.");
+        DatePicker datePicker = new DatePicker(java.time.LocalDate.now());
+        ListView<Map<String,Object>> dayOrders = new ListView<>();
+        dayOrders.setPrefHeight(360);
+        dayOrders.setCellFactory(view -> new ListCell<>() {
+            @Override protected void updateItem(Map<String,Object> item, boolean empty) {
+                super.updateItem(item,empty);
+                if (empty || item == null) setText(null);
+                else setText("#"+item.get("id")+" · "+item.get("title")+"\\n"+
+                    item.get("status")+" · Приоритет "+item.getOrDefault("priority",3)+"/5 · "+item.get("clientName"));
+            }
+        });
+        Label count = new Label();
+        Runnable update = () -> {
+            java.time.LocalDate selected = datePicker.getValue();
+            List<Map<String,Object>> matches = cachedOrders.stream()
+                .filter(o -> selected != null && selected.equals(orderDate(o)))
+                .sorted(Comparator.comparingInt(o -> -((Number)o.getOrDefault("priority",3)).intValue()))
+                .toList();
+            dayOrders.getItems().setAll(matches);
+            count.setText(matches.isEmpty() ? "На эту дату заказов нет." : "Заказов на выбранную дату: "+matches.size());
+        };
+        datePicker.setOnAction(e -> update.run());
+        Button refresh = new Button("Обновить календарь");
+        refresh.setOnAction(e -> runAsync(
+            () -> mapper.readValue(api.get("/api/orders"), new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> { cachedOrders = new ArrayList<>(rows); update.run(); }, status));
+        Label upcomingTitle = new Label("Ближайшие запланированные заказы");
+        ListView<Map<String,Object>> upcoming = new ListView<>();
+        upcoming.setPrefHeight(190);
+        upcoming.setCellFactory(view -> new ListCell<>() {
+            @Override protected void updateItem(Map<String,Object> item, boolean empty) {
+                super.updateItem(item,empty);
+                if (empty || item == null) setText(null);
+                else setText(String.valueOf(item.get("dueDate"))+" · #"+item.get("id")+" · "+item.get("title"));
+            }
+        });
+        List<Map<String,Object>> planned = cachedOrders.stream().filter(o -> orderDate(o) != null)
+            .sorted(Comparator.comparing(this::orderDate)).toList();
+        upcoming.getItems().setAll(planned);
+        details.getChildren().setAll(heading,hint,new HBox(10,new Label("Дата:"),datePicker,refresh),
+            count,dayOrders,upcomingTitle,upcoming,status);
+        update.run();
     }
 
     private void showCreateOrder(ListView<Map<String,Object>> list, VBox details) {
