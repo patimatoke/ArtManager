@@ -792,6 +792,9 @@ public class ArtManagerApp extends Application {
         TextField title = field("Название работы");
         TextArea description = new TextArea();
         description.setPromptText("Короткое описание (необязательно)");
+        ComboBox<String> workCategory = new ComboBox<>();
+        workCategory.getItems().addAll("Персонажи", "Портреты", "Фэнтези", "Чиби", "Фоны", "Другое");
+        workCategory.setPromptText("Категория портфолио");
         description.setPrefRowCount(2);
         Button publish = new Button("Опубликовать работу");
         boolean artist = "ARTIST".equals(currentUser.get("role"));
@@ -811,6 +814,7 @@ public class ArtManagerApp extends Application {
                 request.put("publicVisible", visibility.isSelected());
                 request.put("featured", featured.isSelected());
                 request.put("displayOrder", order);
+                request.put("category", workCategory.getValue());
                 Long id = ((Number) selected.get("id")).longValue();
                 runAsync(() -> api.patch("/api/gallery/" + id + "/presentation", request),
                     result -> { feedback.setText("Настройки портфолио сохранены."); reload.run(); }, feedback);
@@ -821,6 +825,7 @@ public class ArtManagerApp extends Application {
             visibility.setSelected(!Boolean.FALSE.equals(selected.get("publicVisible")));
             featured.setSelected(Boolean.TRUE.equals(selected.get("featured")));
             displayOrder.setText(String.valueOf(selected.getOrDefault("displayOrder", 0)));
+            workCategory.setValue(selected.get("category") == null ? null : String.valueOf(selected.get("category")));
         });
         Button toggleVisibility = new Button("Скрыть / показать");
         toggleVisibility.setOnAction(e -> {
@@ -867,8 +872,9 @@ public class ArtManagerApp extends Application {
                 Map<String,String> fields = new LinkedHashMap<>();
                 fields.put("title", title.getText().trim());
                 fields.put("description", description.getText().trim());
+                if (workCategory.getValue() != null) fields.put("category", workCategory.getValue());
                 runAsync(() -> { api.upload("/api/gallery", file.toPath(), fields); return true; },
-                    result -> { title.clear(); description.clear(); feedback.setText("Работа опубликована."); reload.run(); },
+                    result -> { title.clear(); description.clear(); workCategory.setValue(null); feedback.setText("Работа опубликована."); reload.run(); },
                     feedback);
             });
             remove.setOnAction(e -> {
@@ -880,8 +886,8 @@ public class ArtManagerApp extends Application {
             });
         }
         VBox content = new VBox(10, heading, items, new HBox(8, refresh, open));
-        if (artist) content.getChildren().addAll(new Label("Добавить работу в портфолио"), title, description, publish,
-            new Separator(), new Label("Настройки выбранной работы"), visibility, featured, displayOrder,
+        if (artist) content.getChildren().addAll(new Label("Добавить работу в портфолио"), title, description, workCategory, publish,
+            new Separator(), new Label("Настройки выбранной работы"), visibility, featured, workCategory, displayOrder,
             new HBox(8, toggleVisibility, toggleFeatured), new HBox(8, moveUp, moveDown), remove);
         content.getChildren().add(feedback);
         details.getChildren().setAll(content);
