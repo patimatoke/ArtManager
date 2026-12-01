@@ -533,7 +533,10 @@ public class ArtManagerApp extends Application {
             @Override protected void updateItem(Map<String,Object> item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) setText(null);
-                else setText(String.valueOf(item.get("displayName")) +
+                else setText(String.valueOf(item.get("displayName")) + " · " +
+                    (((Number)item.getOrDefault("reviewCount", 0)).longValue() == 0 ? "пока без отзывов" :
+                        String.format(Locale.ROOT, "%.1f ★ · %s отзывов",
+                            ((Number)item.get("averageRating")).doubleValue(), item.get("reviewCount"))) +
                     (item.get("bio") == null ? "" : "\\n" + item.get("bio")));
             }
         });
