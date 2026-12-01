@@ -36,10 +36,11 @@ public class OrderChatAttachmentController {
     }
 
     public record AttachmentResponse(Long id,String filename,String contentType,long sizeBytes,
-                                     String uploadedBy,Instant createdAt) {
-        static AttachmentResponse from(OrderChatAttachment a) {
+                                     String uploadedBy,Instant createdAt,boolean canDelete) {
+        static AttachmentResponse from(OrderChatAttachment a, AppUser viewer) {
             return new AttachmentResponse(a.getId(),a.getOriginalFilename(),a.getContentType(),
-                a.getSizeBytes(),a.getUploadedBy().getDisplayName(),a.getCreatedAt());
+                a.getSizeBytes(),a.getUploadedBy().getDisplayName(),a.getCreatedAt(),
+                a.getUploadedBy().getId().equals(viewer.getId()));
         }
     }
 
@@ -75,7 +76,9 @@ public class OrderChatAttachmentController {
     @GetMapping
     public List<AttachmentResponse> list(@PathVariable Long orderId,Authentication auth) {
         authorize(orderId,auth);
-        return attachments.findAllByOrder_IdOrderByCreatedAtAsc(orderId).stream().map(AttachmentResponse::from).toList();
+        AppUser viewer=authorize(orderId,auth);
+        return attachments.findAllByOrder_IdOrderByCreatedAtAsc(orderId).stream()
+            .map(a->AttachmentResponse.from(a,viewer)).toList();
     }
 
     @GetMapping("/{attachmentId}/file")
@@ -91,6 +94,20 @@ public class OrderChatAttachmentController {
         return ResponseEntity.ok().contentType(MediaType.parseMediaType(a.getContentType()))
             .header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename(a.getOriginalFilename()).build().toString())
             .body(resource);
+    }
+
+    @DeleteMapping("/{attachmentId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable Long orderId,@PathVariable Long attachmentId,Authentication auth) throws IOException {
+        AppUser user=authorize(orderId,auth);
+        OrderChatAttachment attachment=attachments.findByIdAndOrder_Id(attachmentId,orderId)
+            .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if(!attachment.getUploadedBy().getId().equals(user.getId()))
+            throw new AccessDeniedException("Only the uploader can delete this attachment.");
+        Path file=storage.resolve(attachment.getStoredFilename()).normalize();
+        if(!file.startsWith(storage)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        attachments.delete(attachment);
+        Files.deleteIfExists(file);
     }
 
     private AppUser authorize(Long orderId,Authentication auth) {

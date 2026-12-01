@@ -1081,15 +1081,17 @@ public class ArtManagerApp extends Application {
                     String filename=String.valueOf(item.get("filename"));
                     String contentType=String.valueOf(item.getOrDefault("contentType",""));
                     long sizeBytes=((Number)item.getOrDefault("sizeBytes",0)).longValue();
+                    boolean canDelete=Boolean.TRUE.equals(item.get("canDelete"));
                     Label name=new Label(filename);
                     name.setWrapText(true);
                     Label meta=new Label(item.get("uploadedBy")+" · "+formatFileSize(sizeBytes));
                     meta.setStyle("-fx-text-fill:#a994a0;-fx-font-size:11px;");
                     String fileUrl="/api/orders/"+id+"/attachments/"+attachmentId+"/file";
+                    HBox actions=attachmentActions(id,attachmentId,filename,canDelete,box);
                     if (contentType.startsWith("image/")) {
-                        VBox imageCard=new VBox(6,name,new Label("Загрузка изображения…"),meta);
+                        VBox imageCard=new VBox(6,name,new Label("Загрузка изображения…"),meta,actions);
                         imageCard.setPadding(new Insets(9));
-                        imageCard.setMaxWidth(230);
+                        imageCard.setMaxWidth(250);
                         imageCard.setStyle("-fx-background-color:#211b21;-fx-background-radius:10;-fx-border-color:#482b36;-fx-border-radius:10;");
                         box.getChildren().add(imageCard);
                         runAsync(() -> api.getBytes(fileUrl), bytes -> {
@@ -1113,7 +1115,7 @@ public class ArtManagerApp extends Application {
                         Button open=new Button("Открыть PDF");
                         open.setOnAction(e -> runAsync(() -> api.getBytes(fileUrl),
                             bytes -> openChatAttachment(filename,bytes),status));
-                        VBox info=new VBox(4,name,meta);
+                        VBox info=new VBox(4,name,meta,actions);
                         HBox card=new HBox(12,pdfIcon,info,open);
                         card.setAlignment(Pos.CENTER_LEFT);
                         card.setPadding(new Insets(10));
@@ -1122,6 +1124,39 @@ public class ArtManagerApp extends Application {
                     }
                 }
             },status);
+    }
+
+    private HBox attachmentActions(Long orderId,Long attachmentId,String filename,boolean canDelete,VBox box) {
+        Button download=new Button("Скачать");
+        download.setOnAction(e -> {
+            FileChooser chooser=new FileChooser();
+            chooser.setTitle("Сохранить вложение");
+            chooser.setInitialFileName(filename);
+            File destination=chooser.showSaveDialog(stage);
+            if(destination==null) return;
+            runAsync(() -> {
+                byte[] bytes=api.getBytes("/api/orders/"+orderId+"/attachments/"+attachmentId+"/file");
+                java.nio.file.Files.write(destination.toPath(),bytes);
+                return destination.toPath();
+            },saved -> status.setText("Файл сохранён: "+saved),status);
+        });
+        HBox actions=new HBox(6,download);
+        if(canDelete) {
+            Button delete=new Button("Удалить");
+            delete.setOnAction(e -> {
+                Alert confirm=new Alert(Alert.AlertType.CONFIRMATION);
+                confirm.initOwner(stage);
+                confirm.setTitle("Удаление вложения");
+                confirm.setHeaderText("Удалить файл «"+filename+"»?");
+                confirm.setContentText("Файл будет удалён из переписки без возможности восстановления.");
+                confirm.getButtonTypes().setAll(ButtonType.CANCEL,ButtonType.OK);
+                confirm.showAndWait().filter(choice->choice==ButtonType.OK).ifPresent(choice ->
+                    runAsync(() -> { api.delete("/api/orders/"+orderId+"/attachments/"+attachmentId); return true; },
+                        result -> { status.setText("Вложение удалено."); loadAttachments(orderId,box); },status));
+            });
+            actions.getChildren().add(delete);
+        }
+        return actions;
     }
 
     private String formatFileSize(long bytes) {
