@@ -46,3 +46,20 @@ This is an initial foundation, not a production-ready application. JWT/session
 authentication, authorization, orders, pricing, gallery, reference uploads, email
 verification, password reset, rate limiting, HTTPS and secure file storage remain
 to be implemented. Do not expose the development configuration to the public internet.
+
+
+## Authentication and API security
+
+The backend issues a signed JWT after registration or login. Send it on protected requests:
+
+```http
+Authorization: Bearer <token>
+```
+
+- `POST /api/auth/register` — create a client or artist account (role defaults to `CLIENT`).
+- `POST /api/auth/login` — sign in.
+- `GET /api/users/me` — get the current account; requires a valid JWT.
+
+For local development, the default JWT secret is provided in `application.properties`. Before deploying, set a private random `JWT_SECRET` (at least 32 bytes), `DB_URL`, `DB_USER`, `DB_PASSWORD`, and `APP_ALLOWED_ORIGIN` environment variables. Never use the development secret or default database password in production.
+
+The API is stateless: it does not store login sessions on the server. The desktop client currently keeps its access token in memory; closing the app signs the user out. Persistent, encrypted token storage will be added before release.
