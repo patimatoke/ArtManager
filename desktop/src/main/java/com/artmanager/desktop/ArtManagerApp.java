@@ -11,6 +11,7 @@ import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import javafx.scene.shape.Circle;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import java.io.File;
@@ -368,11 +369,29 @@ public class ArtManagerApp extends Application {
     private void showProfile(VBox details, Label userLabel) {
         Label heading = new Label("Личный кабинет");
         heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
+        ImageView avatar = new ImageView();
+        avatar.setFitWidth(112);
+        avatar.setFitHeight(112);
+        avatar.setPreserveRatio(true);
+        avatar.setSmooth(true);
+        avatar.setClip(new Circle(56, 56, 56));
+        Label avatarFallback = new Label("AM");
+        avatarFallback.setStyle("-fx-font-size:28px;-fx-font-weight:bold;-fx-text-fill:#b49aa5;");
+        StackPane avatarBox = new StackPane(avatarFallback, avatar);
+        avatarBox.setMinSize(112, 112);
+        avatarBox.setMaxSize(112, 112);
         TextField displayName = field("Отображаемое имя");
+        TextField contactInfo = field("Контакт для связи (например, Telegram)");
+        TextArea bio = new TextArea();
+        bio.setPromptText("Расскажите о себе и своём стиле рисования...");
+        bio.setPrefRowCount(4);
+        bio.setWrapText(true);
         Label email = new Label();
         Label role = new Label();
         Label feedback = new Label();
-        Button saveProfile = new Button("Сохранить имя");
+        Button uploadAvatar = new Button("Изменить аватар");
+        Button removeAvatar = new Button("Удалить аватар");
+        Button saveProfile = new Button("Сохранить профиль");
         PasswordField currentPassword = new PasswordField();
         currentPassword.setPromptText("Текущий пароль");
         PasswordField newPassword = new PasswordField();
@@ -380,21 +399,66 @@ public class ArtManagerApp extends Application {
         PasswordField repeatPassword = new PasswordField();
         repeatPassword.setPromptText("Повторите новый пароль");
         Button changePassword = new Button("Изменить пароль");
+
+        Runnable loadAvatar = () -> runAsync(() -> api.getBytes("/api/users/me/avatar"),
+            bytes -> {
+                Image image = new Image(new ByteArrayInputStream(bytes));
+                if (!image.isError()) {
+                    avatar.setImage(image);
+                    avatar.setVisible(true);
+                    avatarFallback.setVisible(false);
+                }
+            }, feedback);
+
         runAsync(() -> api.getObject("/api/users/me"), profile -> {
-            displayName.setText(String.valueOf(profile.get("displayName")));
+            displayName.setText(Objects.toString(profile.get("displayName"), ""));
             email.setText("Электронная почта: " + profile.get("email"));
             role.setText("Роль: " + ("ARTIST".equals(profile.get("role")) ? "Художник" : "Клиент"));
+            bio.setText(Objects.toString(profile.get("bio"), ""));
+            contactInfo.setText(Objects.toString(profile.get("contactInfo"), ""));
+            avatarFallback.setText(initials(Objects.toString(profile.get("displayName"), "ArtManager")));
+            if (Boolean.TRUE.equals(profile.get("avatarAvailable"))) loadAvatar.run();
         }, feedback);
+
+        uploadAvatar.setOnAction(e -> {
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Выберите аватар");
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(
+                "Изображения JPEG, PNG или WebP", "*.jpg", "*.jpeg", "*.png", "*.webp"));
+            File file = chooser.showOpenDialog(stage);
+            if (file == null) return;
+            runAsync(() -> {
+                api.upload("/api/users/me/avatar", file.toPath());
+                return true;
+            }, result -> {
+                feedback.setText("Аватар обновлён.");
+                loadAvatar.run();
+            }, feedback);
+        });
+        removeAvatar.setOnAction(e -> runAsync(() -> {
+            api.delete("/api/users/me/avatar");
+            return true;
+        }, result -> {
+            avatar.setImage(null);
+            avatar.setVisible(false);
+            avatarFallback.setVisible(true);
+            feedback.setText("Аватар удалён.");
+        }, feedback));
+
         saveProfile.setOnAction(e -> {
             if (displayName.getText().isBlank()) {
                 feedback.setText("Имя не может быть пустым.");
                 return;
             }
-            runAsync(() -> api.patch("/api/users/me/profile",
-                Map.of("displayName", displayName.getText().trim())),
+            Map<String,Object> request = new LinkedHashMap<>();
+            request.put("displayName", displayName.getText().trim());
+            request.put("bio", bio.getText().trim());
+            request.put("contactInfo", contactInfo.getText().trim());
+            runAsync(() -> api.patch("/api/users/me/profile", request),
                 updated -> {
                     currentUser.put("displayName", updated.get("displayName"));
                     userLabel.setText(updated.get("displayName") + " · " + currentUser.get("role"));
+                    avatarFallback.setText(initials(Objects.toString(updated.get("displayName"), "ArtManager")));
                     feedback.setText("Профиль сохранён.");
                 }, feedback);
         });
@@ -417,10 +481,24 @@ public class ArtManagerApp extends Application {
                     feedback.setText("Пароль успешно изменён.");
                 }, feedback);
         });
-        VBox account = new VBox(8, new Label("Данные аккаунта"), displayName, email, role, saveProfile);
+
+        VBox avatarActions = new VBox(7, uploadAvatar, removeAvatar);
+        HBox avatarHeader = new HBox(18, avatarBox, avatarActions);
+        avatarHeader.setAlignment(Pos.CENTER_LEFT);
+        VBox account = new VBox(8, new Label("Данные аккаунта"), displayName, email, role);
+        VBox publicProfile = new VBox(8, new Label("О себе и контакты"), bio, contactInfo, saveProfile);
         VBox security = new VBox(8, new Label("Безопасность"), currentPassword, newPassword,
             repeatPassword, changePassword);
-        details.getChildren().setAll(heading, account, new Separator(), security, feedback);
+        details.getChildren().setAll(heading, avatarHeader, account, new Separator(),
+            publicProfile, new Separator(), security, feedback);
+    }
+
+    private String initials(String name) {
+        String[] parts = name.trim().split("\\s+");
+        if (parts.length == 0 || parts[0].isBlank()) return "AM";
+        String first = parts[0].substring(0, 1).toUpperCase(Locale.ROOT);
+        if (parts.length == 1) return first;
+        return first + parts[parts.length - 1].substring(0, 1).toUpperCase(Locale.ROOT);
     }
 
     private void refreshNotificationCount(Button button) {

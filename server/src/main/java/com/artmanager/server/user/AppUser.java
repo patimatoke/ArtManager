@@ -22,6 +22,18 @@ public class AppUser {
     @Column(nullable = false, length = 80)
     private String displayName;
 
+    @Column(length = 1000)
+    private String bio;
+
+    @Column(length = 200)
+    private String contactInfo;
+
+    @Column(length = 100)
+    private String avatarStoredFilename;
+
+    @Column(length = 40)
+    private String avatarContentType;
+
     protected AppUser() {}
 
     public AppUser(String email, String passwordHash, UserRole role, String displayName) {
@@ -36,7 +48,15 @@ public class AppUser {
     public String getPasswordHash() { return passwordHash; }
     public UserRole getRole() { return role; }
     public String getDisplayName() { return displayName; }
+    public String getBio() { return bio; }
+    public String getContactInfo() { return contactInfo; }
+    public String getAvatarStoredFilename() { return avatarStoredFilename; }
+    public String getAvatarContentType() { return avatarContentType; }
 
     public void setDisplayName(String displayName) { this.displayName = displayName; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+    public void setBio(String bio) { this.bio = bio; }
+    public void setContactInfo(String contactInfo) { this.contactInfo = contactInfo; }
+    public void setAvatarStoredFilename(String filename) { this.avatarStoredFilename = filename; }
+    public void setAvatarContentType(String contentType) { this.avatarContentType = contentType; }
 }
