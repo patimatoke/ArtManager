@@ -24,11 +24,11 @@ public class GalleryArtwork {
     private String contentType;
     @Column(nullable = false)
     private long sizeBytes;
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "boolean default true")
     private boolean publicVisible = true;
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean featured = false;
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "integer default 0")
     private int displayOrder = 0;
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
