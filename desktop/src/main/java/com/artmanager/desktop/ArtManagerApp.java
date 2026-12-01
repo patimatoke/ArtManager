@@ -431,6 +431,18 @@ public class ArtManagerApp extends Application {
         VBox refsBox=new VBox(4);
         Button refreshRefs=new Button("Показать референсы");
         refreshRefs.setOnAction(e -> loadReferences(selectedOrderId,refsBox));
+        VBox attachmentsBox=new VBox(4);
+        Button addAttachment=new Button("Прикрепить файл к переписке");
+        addAttachment.setOnAction(e -> {
+            FileChooser chooser=new FileChooser(); chooser.setTitle("Выберите файл для переписки");
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(
+                "Изображения и PDF","*.png","*.jpg","*.jpeg","*.webp","*.pdf"));
+            File file=chooser.showOpenDialog(stage);
+            if(file!=null) runAsync(() -> { api.upload("/api/orders/"+selectedOrderId+"/attachments",file.toPath()); return true; },
+                r -> { status.setText("Файл прикреплён к переписке."); loadAttachments(selectedOrderId,attachmentsBox); },status);
+        });
+        Button refreshAttachments=new Button("Обновить вложения");
+        refreshAttachments.setOnAction(e -> loadAttachments(selectedOrderId,attachmentsBox));
         VBox historyBox=new VBox(4);
         Button history=new Button("История статусов");
         history.setOnAction(e -> loadHistory(selectedOrderId,historyBox));
@@ -523,8 +535,10 @@ public class ArtManagerApp extends Application {
         }
 
         details.getChildren().setAll(title,data,new Label("Переписка"),messageScroll,messageType,messageText,send,
-            attach,refreshRefs,refsBox,history,historyBox,controls,status);
+            attach,refreshRefs,refsBox,new Label("Файлы переписки"),addAttachment,refreshAttachments,attachmentsBox,
+            history,historyBox,controls,status);
         loadMessages(selectedOrderId,messagesBox); loadReferences(selectedOrderId,refsBox);
+        loadAttachments(selectedOrderId,attachmentsBox);
     }
 
 
@@ -1002,6 +1016,35 @@ public class ArtManagerApp extends Application {
                 box.getChildren().add(l);
             }},status);
     }
+    private void loadAttachments(Long id,VBox box) {
+        runAsync(() -> mapper.readValue(api.get("/api/orders/"+id+"/attachments"),new TypeReference<List<Map<String,Object>>>(){}),
+            rows -> {
+                box.getChildren().clear();
+                if (rows.isEmpty()) { box.getChildren().add(new Label("Вложений пока нет.")); return; }
+                for (Map<String,Object> item : rows) {
+                    Long attachmentId=((Number)item.get("id")).longValue();
+                    String filename=String.valueOf(item.get("filename"));
+                    Label details=new Label(filename+" · "+item.get("uploadedBy")+" · "+item.get("sizeBytes")+" байт");
+                    Button open=new Button("Открыть файл");
+                    open.setOnAction(e -> runAsync(
+                        () -> api.getBytes("/api/orders/"+id+"/attachments/"+attachmentId+"/file"),
+                        bytes -> openChatAttachment(filename,bytes),status));
+                    HBox row=new HBox(10,details,open); row.setAlignment(Pos.CENTER_LEFT); box.getChildren().add(row);
+                }
+            },status);
+    }
+
+    private void openChatAttachment(String filename, byte[] bytes) {
+        try {
+            String safeName=filename.replaceAll("[^a-zA-Z0-9._-]","_");
+            String suffix=safeName.contains(".")?safeName.substring(safeName.lastIndexOf(".")):"";
+            java.nio.file.Path temp=java.nio.file.Files.createTempFile("artmanager-",suffix);
+            java.nio.file.Files.write(temp,bytes);
+            if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop().open(temp.toFile());
+            else status.setText("Файл сохранён во временную папку: "+temp);
+        } catch(Exception ex) { status.setText("Не удалось открыть вложение: "+ex.getMessage()); }
+    }
+
     private void loadReferences(Long id,VBox box) {
         runAsync(() -> mapper.readValue(api.get("/api/orders/"+id+"/references"),new TypeReference<List<Map<String,Object>>>(){}),
             rows -> {
