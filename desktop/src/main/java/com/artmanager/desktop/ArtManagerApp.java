@@ -31,6 +31,7 @@ public class ArtManagerApp extends Application {
         this.stage = stage;
         stage.setTitle("ArtManager");
         stage.setMinWidth(900); stage.setMinHeight(650);
+        status.getStyleClass().add("feedback");
         showAuth();
         stage.show();
     }
@@ -65,10 +66,13 @@ public class ArtManagerApp extends Application {
             response -> { acceptLogin(response); showDashboard(); }, info));
         VBox card = new VBox(13,title,new Label("Творческое пространство для художников и клиентов"),
             name,email,password,role,invite,register,login,info);
-        card.setPadding(new Insets(30)); card.setMaxWidth(400);
+        card.setPadding(new Insets(34)); card.setMaxWidth(430);
+        card.getStyleClass().add("auth-card");
         StackPane root = new StackPane(card); root.setPadding(new Insets(25));
-        root.setStyle("-fx-background-color:linear-gradient(to bottom right,#f8eef3,#eeeafa);");
-        stage.setScene(new Scene(root,900,650));
+        root.getStyleClass().add("auth-root");
+        Scene scene = new Scene(root, 1000, 700);
+        applyTheme(scene);
+        stage.setScene(scene);
     }
 
     private void acceptLogin(Map<String,Object> response) {
@@ -82,7 +86,10 @@ public class ArtManagerApp extends Application {
         Label userLabel = new Label(currentUser.get("displayName") + " · " + currentUser.get("role"));
         Button logout = new Button("Выйти");
         logout.setOnAction(e -> { api.clearAccessToken(); currentUser=null; selectedOrderId=null; showAuth(); });
-        HBox top = new HBox(15,heading,new Region(),userLabel,logout); HBox.setHgrow(top.getChildren().get(1),Priority.ALWAYS);
+        HBox top = new HBox(15,heading,new Region(),userLabel,logout);
+        top.getStyleClass().add("topbar");
+        top.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(top.getChildren().get(1),Priority.ALWAYS);
         ListView<Map<String,Object>> ordersList = new ListView<>();
         ordersList.setPrefWidth(330);
         ordersList.setCellFactory(v -> new ListCell<>() {
@@ -101,21 +108,25 @@ public class ArtManagerApp extends Application {
             Button gallery = new Button("Галерея");
             gallery.setOnAction(e -> showGallery(details));
             HBox actions = new HBox(10,refresh,create,gallery);
-            VBox left = new VBox(10,actions,ordersList); VBox.setVgrow(ordersList,Priority.ALWAYS);
+            VBox left = new VBox(14,actions,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
             root.setLeft(left); BorderPane.setMargin(left,new Insets(12,10,15,18)); root.setCenter(details);
-            BorderPane.setMargin(details,new Insets(15,18,15,10)); stage.setScene(new Scene(root,1050,720));
+            details.getStyleClass().add("content-panel");
+            BorderPane.setMargin(details,new Insets(15,18,15,10));
+            Scene scene = new Scene(root, 1180, 780); applyTheme(scene); stage.setScene(scene);
         } else {
             Button managePrices = new Button("Прайс-лист");
             managePrices.setOnAction(e -> showPriceManager(details));
             Button gallery = new Button("Галерея");
             gallery.setOnAction(e -> showGallery(details));
-            VBox left = new VBox(10,refresh,managePrices,gallery,ordersList); VBox.setVgrow(ordersList,Priority.ALWAYS);
+            VBox left = new VBox(14,refresh,managePrices,gallery,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
             root.setLeft(left); BorderPane.setMargin(left,new Insets(12,10,15,18)); root.setCenter(details);
-            BorderPane.setMargin(details,new Insets(15,18,15,10)); stage.setScene(new Scene(root,1050,720));
+            details.getStyleClass().add("content-panel");
+            BorderPane.setMargin(details,new Insets(15,18,15,10));
+            Scene scene = new Scene(root, 1180, 780); applyTheme(scene); stage.setScene(scene);
         }
         loadOrders(ordersList,details);
     }
@@ -346,7 +357,9 @@ public class ArtManagerApp extends Application {
         Stage previewStage = new Stage();
         previewStage.initOwner(stage);
         previewStage.setTitle("Референс: " + filename);
-        previewStage.setScene(new Scene(new StackPane(scroll), 900, 650));
+        Scene previewScene = new Scene(new StackPane(scroll), 900, 650);
+        applyTheme(previewScene);
+        previewStage.setScene(previewScene);
         previewStage.show();
     }
     private void loadHistory(Long id,VBox box) {
@@ -362,6 +375,11 @@ public class ArtManagerApp extends Application {
         task.setOnFailed(e -> feedback.setText("Ошибка: "+task.getException().getMessage()));
         Thread thread=new Thread(task,"artmanager-api"); thread.setDaemon(true); thread.start();
     }
+    private void applyTheme(Scene scene) {
+        var stylesheet = getClass().getResource("/styles.css");
+        if (stylesheet != null) scene.getStylesheets().add(stylesheet.toExternalForm());
+    }
+
     private TextField field(String prompt) { TextField f=new TextField(); f.setPromptText(prompt); return f; }
     @FunctionalInterface private interface CallableTask<T> { T run() throws Exception; }
 
