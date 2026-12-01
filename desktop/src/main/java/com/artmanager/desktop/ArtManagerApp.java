@@ -517,7 +517,8 @@ public class ArtManagerApp extends Application {
             }, error -> reviewFeedback.setText("Можно оставить один отзыв после завершения заказа."));
             controls.getChildren().addAll(reviewHeading, rating, reviewComment, submitReview, reviewFeedback);
         }
-\n        details.getChildren().setAll(title,data,new Label("Переписка"),messageScroll,messageType,messageText,send,
+
+        details.getChildren().setAll(title,data,new Label("Переписка"),messageScroll,messageType,messageText,send,
             attach,refreshRefs,refsBox,history,historyBox,controls,status);
         loadMessages(selectedOrderId,messagesBox); loadReferences(selectedOrderId,refsBox);
     }
