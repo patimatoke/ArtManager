@@ -129,7 +129,7 @@ public class MainActivity extends Activity {
     if(body!=null){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json; charset=utf-8");try(java.io.OutputStream o=c.getOutputStream()){o.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}}
     int status=c.getResponseCode();java.io.InputStream stream=status>=200&&status<300?c.getInputStream():c.getErrorStream();String response="";
     if(stream!=null)try(java.io.InputStream in=stream;java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream()){byte[] buffer=new byte[4096]; int count; while((count=in.read(buffer))!=-1){bytes.write(buffer,0,count);} response=new String(bytes.toByteArray(),java.nio.charset.StandardCharsets.UTF_8);}
-    JSONObject json=response.isBlank()?new JSONObject():new JSONObject(response);
+    JSONObject json=response.trim().isEmpty()?new JSONObject():new JSONObject(response);
     if(status<200||status>=300)throw new IOException(json.optString("error",json.optString("message","Ошибка сервера: HTTP "+status)));
     return json;
    }finally{if(c!=null)c.disconnect();}
