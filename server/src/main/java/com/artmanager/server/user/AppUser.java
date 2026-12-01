@@ -36,4 +36,7 @@ public class AppUser {
     public String getPasswordHash() { return passwordHash; }
     public UserRole getRole() { return role; }
     public String getDisplayName() { return displayName; }
+
+    public void setDisplayName(String displayName) { this.displayName = displayName; }
+    public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
 }

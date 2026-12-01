@@ -90,11 +90,13 @@ public class ArtManagerApp extends Application {
         Label heading = new Label("ArtManager");
         heading.setStyle("-fx-font-size:25px;-fx-font-weight:bold;-fx-text-fill:#563d52;");
         Label userLabel = new Label(currentUser.get("displayName") + " · " + currentUser.get("role"));
+        Button profile = new Button("Профиль");
+        profile.setOnAction(e -> { if (dashboardDetails != null) showProfile(dashboardDetails, userLabel); });
         Button logout = new Button("Выйти");
         logout.setOnAction(e -> { api.clearAccessToken(); currentUser=null; selectedOrderId=null; dashboardDetails=null; showAuth(); });
         Button notifications = new Button("Уведомления");
         notifications.setOnAction(e -> { if (dashboardDetails != null) showNotifications(dashboardDetails, notifications); });
-        HBox top = new HBox(15,heading,new Region(),userLabel,notifications,logout);
+        HBox top = new HBox(15,heading,new Region(),userLabel,profile,notifications,logout);
         top.getStyleClass().add("topbar");
         top.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(top.getChildren().get(1),Priority.ALWAYS);
@@ -362,6 +364,64 @@ public class ArtManagerApp extends Application {
             price,description,new HBox(8,save,remove,clear),feedback);refresh.run();
     }
 
+
+    private void showProfile(VBox details, Label userLabel) {
+        Label heading = new Label("Личный кабинет");
+        heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
+        TextField displayName = field("Отображаемое имя");
+        Label email = new Label();
+        Label role = new Label();
+        Label feedback = new Label();
+        Button saveProfile = new Button("Сохранить имя");
+        PasswordField currentPassword = new PasswordField();
+        currentPassword.setPromptText("Текущий пароль");
+        PasswordField newPassword = new PasswordField();
+        newPassword.setPromptText("Новый пароль (не менее 8 символов)");
+        PasswordField repeatPassword = new PasswordField();
+        repeatPassword.setPromptText("Повторите новый пароль");
+        Button changePassword = new Button("Изменить пароль");
+        runAsync(() -> api.getObject("/api/users/me"), profile -> {
+            displayName.setText(String.valueOf(profile.get("displayName")));
+            email.setText("Электронная почта: " + profile.get("email"));
+            role.setText("Роль: " + ("ARTIST".equals(profile.get("role")) ? "Художник" : "Клиент"));
+        }, feedback);
+        saveProfile.setOnAction(e -> {
+            if (displayName.getText().isBlank()) {
+                feedback.setText("Имя не может быть пустым.");
+                return;
+            }
+            runAsync(() -> api.patch("/api/users/me/profile",
+                Map.of("displayName", displayName.getText().trim())),
+                updated -> {
+                    currentUser.put("displayName", updated.get("displayName"));
+                    userLabel.setText(updated.get("displayName") + " · " + currentUser.get("role"));
+                    feedback.setText("Профиль сохранён.");
+                }, feedback);
+        });
+        changePassword.setOnAction(e -> {
+            if (newPassword.getText().length() < 8) {
+                feedback.setText("Новый пароль должен содержать минимум 8 символов.");
+                return;
+            }
+            if (!newPassword.getText().equals(repeatPassword.getText())) {
+                feedback.setText("Новые пароли не совпадают.");
+                return;
+            }
+            runAsync(() -> api.patch("/api/users/me/password", Map.of(
+                "currentPassword", currentPassword.getText(),
+                "newPassword", newPassword.getText())),
+                result -> {
+                    currentPassword.clear();
+                    newPassword.clear();
+                    repeatPassword.clear();
+                    feedback.setText("Пароль успешно изменён.");
+                }, feedback);
+        });
+        VBox account = new VBox(8, new Label("Данные аккаунта"), displayName, email, role, saveProfile);
+        VBox security = new VBox(8, new Label("Безопасность"), currentPassword, newPassword,
+            repeatPassword, changePassword);
+        details.getChildren().setAll(heading, account, new Separator(), security, feedback);
+    }
 
     private void refreshNotificationCount(Button button) {
         if (button == null || !api.isSignedIn()) return;
