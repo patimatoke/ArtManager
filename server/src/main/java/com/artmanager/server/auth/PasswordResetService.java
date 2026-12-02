@@ -69,7 +69,7 @@ public class PasswordResetService {
         tokens.save(new PasswordResetToken(user, passwordEncoder.encode(code), now, now.plusMinutes(10)));
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = IllegalArgumentException.class)
     public void confirmReset(String email, String code, String newPassword) {
         String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
         AppUser user = users.findByEmailIgnoreCase(normalizedEmail)
