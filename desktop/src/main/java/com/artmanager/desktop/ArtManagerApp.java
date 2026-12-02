@@ -429,14 +429,20 @@ public class ArtManagerApp extends Application {
         ComboBox<String> priceChoice=new ComboBox<>(); priceChoice.setPromptText("Выберите услугу из прайс-листа");
         Map<String,Long> priceIds=new HashMap<>(); Label priceInfo=new Label("Стоимость не выбрана");
         priceChoice.setOnAction(e->priceInfo.setText(priceChoice.getValue()==null?"Стоимость не выбрана":"Выбрано: "+priceChoice.getValue()));
-        Runnable reloadPrices=()->runAsync(()->mapper.readValue(api.get("/api/prices"),new TypeReference<List<Map<String,Object>>>(){}),rows->{
-            String previous=priceChoice.getValue();priceChoice.getItems().clear();priceIds.clear();
-            for(Map<String,Object> item:rows)if(item.get("orderType").equals(type.getValue())&&item.get("backgroundType").equals(background.getValue())){
-                String label=item.get("title")+" — "+item.get("price")+" ₽";priceChoice.getItems().add(label);priceIds.put(label,((Number)item.get("id")).longValue());}
-            if(previous!=null&&priceIds.containsKey(previous))priceChoice.setValue(previous);else priceChoice.setValue(null);
-            if(priceChoice.getItems().isEmpty())priceChoice.setPromptText("Для этих параметров цены пока нет");
-        },status);
-        type.setOnAction(e->reloadPrices.run());background.setOnAction(e->reloadPrices.run());reloadPrices.run();
+        Runnable reloadPrices=()->{
+            String selectedArtist=artistChoice.getValue();
+            if(selectedArtist==null){priceChoice.getItems().clear();priceIds.clear();priceChoice.setPromptText("Сначала выберите художника");return;}
+            Long selectedArtistId=artistIds.get(selectedArtist);
+            if(selectedArtistId==null)return;
+            runAsync(()->mapper.readValue(api.get("/api/artists/"+selectedArtistId+"/prices"),new TypeReference<List<Map<String,Object>>>(){}),rows->{
+                String previous=priceChoice.getValue();priceChoice.getItems().clear();priceIds.clear();
+                for(Map<String,Object> item:rows)if(item.get("orderType").equals(type.getValue())&&item.get("backgroundType").equals(background.getValue())){
+                    String label=item.get("title")+" — "+item.get("price")+" ₽";priceChoice.getItems().add(label);priceIds.put(label,((Number)item.get("id")).longValue());}
+                if(previous!=null&&priceIds.containsKey(previous))priceChoice.setValue(previous);else priceChoice.setValue(null);
+                if(priceChoice.getItems().isEmpty())priceChoice.setPromptText("У этого художника пока нет услуги для выбранных параметров");
+            },status);
+        };
+        artistChoice.setOnAction(e->reloadPrices.run());type.setOnAction(e->reloadPrices.run());background.setOnAction(e->reloadPrices.run());
         Button save=new Button("Отправить заказ"); Label feedback=new Label();
         save.setOnAction(e->runAsync(()->{
             if(artistChoice.getValue()==null) throw new IllegalStateException("Сначала выберите художника.");
