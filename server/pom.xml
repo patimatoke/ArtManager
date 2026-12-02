@@ -11,5 +11,17 @@
   <dependency><groupId>io.jsonwebtoken</groupId><artifactId>jjwt-impl</artifactId><version>0.12.6</version><scope>runtime</scope></dependency>
   <dependency><groupId>io.jsonwebtoken</groupId><artifactId>jjwt-jackson</artifactId><version>0.12.6</version><scope>runtime</scope></dependency>
  </dependencies>
- <build><plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId><version>3.4.4</version></plugin></plugins></build>
+ <build><plugins><plugin>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-maven-plugin</artifactId>
+  <version>3.4.4</version>
+  <configuration>
+   <mainClass>com.artmanager.server.ArtManagerServer</mainClass>
+  </configuration>
+  <executions>
+   <execution>
+    <goals><goal>repackage</goal></goals>
+   </execution>
+  </executions>
+ </plugin></plugins></build>
 </project>
