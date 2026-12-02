@@ -190,13 +190,20 @@ Railway PostgreSQL service if you named it differently):
 Attach a Railway Volume to the API service and mount it at `/data`. This is required: the
 application stores gallery images, order references, and chat attachments under the upload
 directory. Without the volume, uploaded files can be lost when the service is redeployed or
-restarted. Keep the PostgreSQL data in its own persistent database service and configure backups.
+restarted. Because Railway mounts volumes as root while this image runs as a non-root user,
+set `RAILWAY_RUN_UID=0` on the API service as described in Railway's volume documentation.
+Keep PostgreSQL data in its own persistent database service and configure backups. Railway's
+Free plan currently allows only one volume per project, so it cannot provide separate persistent
+volumes for both PostgreSQL and API uploads in this layout. Use a plan that allows multiple volumes
+(or move uploads to private object storage) before relying on uploaded artwork and references.
 
 For native Android and Windows clients, use the same HTTPS service domain as the API base URL.
 The Android sign-in screen accepts the server URL. For Windows, launch with
 `-Dartmanager.api=https://YOUR-SERVICE.up.railway.app`.
 
-Railway's Free plan has a small monthly usage credit and services sleep when idle; it is suitable
-for initial testing, not guaranteed always-on availability. Check current plan limits before
-relying on it. For a service that should remain available, choose a paid plan and monitor usage.
+Railway's Free plan currently includes $1 of monthly resource usage, sleeps services when idle,
+and allows only one 0.5 GB volume per project. It is suitable for a short API smoke test, not a
+reliable always-on setup with both a database and uploaded files. The Hobby plan starts at $5/month
+with $5 of included usage and allows multiple volumes; actual usage can still affect the bill.
+Check current plan limits before deploying and monitor usage.
 Never commit database passwords, JWT secrets, or artist invitation codes to Git.
