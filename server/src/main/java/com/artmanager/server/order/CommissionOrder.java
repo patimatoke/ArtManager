@@ -33,6 +33,10 @@ public class CommissionOrder {
     @Column(length = 32)
     private String couponCode;
     @Column
+    private Integer personalDiscountPercent;
+    @Column(precision = 10, scale = 2)
+    private BigDecimal personalDiscountAmount;
+    @Column
     private Integer couponDiscountPercent;
     @Column(precision = 10, scale = 2)
     private BigDecimal couponDiscountAmount;
@@ -69,6 +73,9 @@ public class CommissionOrder {
     public String getPriceTitle(){return priceTitle;}
     public String getCouponCode(){return couponCode;}
     public Integer getCouponDiscountPercent(){return couponDiscountPercent;}
+    public Integer getPersonalDiscountPercent(){return personalDiscountPercent;}
+    public BigDecimal getPersonalDiscountAmount(){return personalDiscountAmount;}
+    public void setPersonalDiscountDetails(Integer percent,BigDecimal amount){this.personalDiscountPercent=percent;this.personalDiscountAmount=amount;}
     public BigDecimal getCouponDiscountAmount(){return couponDiscountAmount;}
     public void setCouponDetails(String code,Integer percent,BigDecimal amount){this.couponCode=code;this.couponDiscountPercent=percent;this.couponDiscountAmount=amount;}
     public java.time.LocalDate getDueDate(){return dueDate;}

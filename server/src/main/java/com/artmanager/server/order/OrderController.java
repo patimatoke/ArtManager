@@ -1,6 +1,8 @@
 package com.artmanager.server.order;
 
 import com.artmanager.server.user.AppUser;
+import com.artmanager.server.favorite.ArtistClient;
+import com.artmanager.server.favorite.ArtistClientRepository;
 import com.artmanager.server.user.UserRepository;
 import com.artmanager.server.user.UserRole;
 import com.artmanager.server.notification.NotificationService;
@@ -31,11 +33,12 @@ public class OrderController {
     private final NotificationService notifications;
     private final PromoCodeRepository coupons;
     private final PromoCodeRedemptionRepository redemptions;
+    private final ArtistClientRepository artistClients;
 
     public OrderController(OrderRepository orders, UserRepository users, OrderStatusHistoryRepository history,
-                           PriceItemRepository prices, NotificationService notifications, PromoCodeRepository coupons, PromoCodeRedemptionRepository redemptions) {
+                           PriceItemRepository prices, NotificationService notifications, PromoCodeRepository coupons, PromoCodeRedemptionRepository redemptions, ArtistClientRepository artistClients) {
         this.orders = orders; this.users = users; this.history = history; this.prices = prices;
-        this.notifications = notifications; this.coupons = coupons; this.redemptions = redemptions;
+        this.notifications = notifications; this.coupons = coupons; this.redemptions = redemptions; this.artistClients = artistClients;
     }
     public record CreateOrderRequest(@NotBlank @Size(max = 120) String title,
         @NotNull OrderType orderType, @NotNull BackgroundType backgroundType,
@@ -45,13 +48,13 @@ public class OrderController {
     public record OrderResponse(Long id, Long clientId, String clientName, String title,
         OrderType orderType, BackgroundType backgroundType, String description,
         String characterDetails, OrderStatus status, BigDecimal agreedPrice, String priceTitle, Long artistId, String artistName,
-        Instant createdAt, Instant updatedAt, java.time.LocalDate dueDate, Integer priority, String couponCode, Integer couponDiscountPercent, BigDecimal couponDiscountAmount) {
+        Instant createdAt, Instant updatedAt, java.time.LocalDate dueDate, Integer priority, String couponCode, Integer couponDiscountPercent, BigDecimal couponDiscountAmount, Integer personalDiscountPercent, BigDecimal personalDiscountAmount) {
         static OrderResponse from(CommissionOrder o) {
             return new OrderResponse(o.getId(), o.getClient().getId(), o.getClient().getDisplayName(),
                 o.getTitle(), o.getOrderType(), o.getBackgroundType(), o.getDescription(),
                 o.getCharacterDetails(), o.getStatus(), o.getAgreedPrice(), o.getPriceTitle(),
                 o.getArtist() == null ? null : o.getArtist().getId(),
-                o.getArtist() == null ? "Не назначен" : o.getArtist().getDisplayName(), o.getCreatedAt(), o.getUpdatedAt(), o.getDueDate(), o.getPriority(), o.getCouponCode(), o.getCouponDiscountPercent(), o.getCouponDiscountAmount());
+                o.getArtist() == null ? "Не назначен" : o.getArtist().getDisplayName(), o.getCreatedAt(), o.getUpdatedAt(), o.getDueDate(), o.getPriority(), o.getCouponCode(), o.getCouponDiscountPercent(), o.getCouponDiscountAmount(), o.getPersonalDiscountPercent(), o.getPersonalDiscountAmount());
         }
     }
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
@@ -88,9 +91,24 @@ public class OrderController {
             couponDiscount = agreedPrice.subtract(discounted);
             agreedPrice = discounted;
         }
+        ArtistClient regularClient = artistClients.findByArtist_IdAndClient_Id(artist.getId(), client.getId())
+            .filter(ArtistClient::isDiscountAvailable).orElse(null);
+        Integer personalPercent = null;
+        BigDecimal personalDiscount = BigDecimal.ZERO;
+        if (regularClient != null && agreedPrice != null && regularClient.getDiscountPercent() > (couponPercent == null ? 0 : couponPercent)) {
+            personalPercent = regularClient.getDiscountPercent();
+            BigDecimal discounted = agreedPrice.add(couponDiscount).multiply(BigDecimal.valueOf(100 - personalPercent))
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+            personalDiscount = agreedPrice.add(couponDiscount).subtract(discounted);
+            agreedPrice = discounted;
+            appliedCoupon = null;
+            couponPercent = null;
+            couponDiscount = BigDecimal.ZERO;
+        }
         CommissionOrder saved = orders.save(new CommissionOrder(client, artist, request.title().trim(),
             request.orderType(), request.backgroundType(), request.description().trim(),
             request.characterDetails() == null ? null : request.characterDetails().trim(), agreedPrice, priceTitle));
+        if (personalPercent != null) saved.setPersonalDiscountDetails(personalPercent, personalDiscount);
         if (appliedCoupon != null) {
             appliedCoupon.recordUse(); coupons.save(appliedCoupon);
             saved.setCouponDetails(appliedCoupon.getCode(), couponPercent, couponDiscount);
