@@ -250,6 +250,32 @@ public class MainActivity extends Activity {
  private void loadPriceManager(){
   buildPage("Мой прайс-лист","Создавай собственные услуги и устанавливай цены в рублях");feedback=message();content.addView(feedback);Button add=button("＋ Добавить услугу");content.addView(add);add.setOnClickListener(v->showPriceEditor(null));Button refresh=button("Обновить прайс-лист");content.addView(refresh);refresh.setOnClickListener(v->loadPriceManager());executor.execute(()->{try{JSONArray rows=Api.requestArray(apiUrl,"GET","/api/prices",null,accessToken);runOnUiThread(()->renderPriceManager(rows));}catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
  }
+ private void loadRegularClients(){
+  buildPage("Постоянные клиенты","Добавляй своих заказчиков и назначай им персональные скидки");feedback=message();content.addView(feedback);
+  Button add=button("＋ Добавить клиента");content.addView(add);add.setOnClickListener(v->chooseRegularClient());
+  Button refresh=button("Обновить список");content.addView(refresh);refresh.setOnClickListener(v->loadRegularClients());
+  executor.execute(()->{try{JSONArray rows=Api.requestArray(apiUrl,"GET","/api/artist-clients",null,accessToken);runOnUiThread(()->renderRegularClients(rows));}catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
+ }
+ private void renderRegularClients(JSONArray rows){
+  if(feedback!=null)content.removeView(feedback);if(rows.length()==0)content.addView(label("Пока нет постоянных клиентов. Сначала клиент должен оформить заказ.",14,false));
+  for(int i=0;i<rows.length();i++){JSONObject p=rows.optJSONObject(i);if(p==null)continue;long id=p.optLong("id");LinearLayout item=card();item.addView(label(p.optString("displayName","Клиент"),17,true));item.addView(label(p.optString("email",""),12,false));item.addView(label("Персональная скидка: "+p.optInt("discountPercent")+"% · "+(p.optBoolean("discountAvailable",false)?"действует":"не действует сейчас"),13,false));
+   Button edit=button("Изменить скидку");item.addView(edit);edit.setOnClickListener(v->showRegularClientDiscount(p,null));
+   Button remove=button("Убрать из списка");item.addView(remove);remove.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Убрать клиента?").setMessage("Скидка перестанет действовать. История заказов сохранится.").setNegativeButton("Отмена",null).setPositiveButton("Убрать",(d,w)->executor.execute(()->{try{Api.delete(apiUrl,"/api/artist-clients/"+id,accessToken);runOnUiThread(()->loadRegularClients());}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}})).show());content.addView(item,matchWrap());
+  }
+  Button back=button("← В профиль");content.addView(back);back.setOnClickListener(v->executor.execute(()->{try{JSONObject p=Api.request(apiUrl,"GET","/api/users/me",null,accessToken);runOnUiThread(()->showProfile(p));}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}}));
+ }
+ private void chooseRegularClient(){
+  executor.execute(()->{try{JSONArray rows=Api.requestArray(apiUrl,"GET","/api/artist-clients/eligible",null,accessToken);runOnUiThread(()->{java.util.ArrayList<JSONObject> eligible=new java.util.ArrayList<>();java.util.ArrayList<String> labels=new java.util.ArrayList<>();for(int i=0;i<rows.length();i++){JSONObject p=rows.optJSONObject(i);if(p!=null&&!p.optBoolean("alreadyAdded",false)){eligible.add(p);labels.add(p.optString("displayName")+" · "+p.optString("email")+" · заказов: "+p.optLong("orderCount"));}}if(eligible.isEmpty()){toast("Новых клиентов пока нет. Сначала клиент должен оформить заказ.");return;}new AlertDialog.Builder(this).setTitle("Выбери клиента").setItems(labels.toArray(new String[0]),(d,w)->showRegularClientDiscount(null,eligible.get(w))).setNegativeButton("Отмена",null).show();});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});
+ }
+ private void showRegularClientDiscount(JSONObject existing,JSONObject candidate){
+  long clientId=existing!=null?existing.optLong("clientId"):candidate.optLong("id");String name=existing!=null?existing.optString("displayName"):candidate.optString("displayName");
+  LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(18),dp(8),dp(18),dp(8));
+  EditText percent=field("Скидка (0–90%)",existing==null?"":existing.optString("discountPercent"),InputType.TYPE_CLASS_NUMBER);
+  EditText starts=field("Начало: ГГГГ-ММ-ДД",existing==null||existing.isNull("startsAt")?"":existing.optString("startsAt"),InputType.TYPE_CLASS_DATETIME);
+  EditText ends=field("Окончание: ГГГГ-ММ-ДД",existing==null||existing.isNull("endsAt")?"":existing.optString("endsAt"),InputType.TYPE_CLASS_DATETIME);
+  form.addView(percent);form.addView(starts);form.addView(ends);
+  new AlertDialog.Builder(this).setTitle("Персональная скидка · "+name).setView(form).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,w)->{try{int value=Integer.parseInt(percent.getText().toString().trim());if(value<0||value>90)throw new IllegalArgumentException();String from=starts.getText().toString().trim(),to=ends.getText().toString().trim();if(!from.isEmpty())java.time.LocalDate.parse(from);if(!to.isEmpty())java.time.LocalDate.parse(to);JSONObject body=new JSONObject();body.put("clientId",clientId);body.put("discountPercent",value);body.put("startsAt",from.isEmpty()?JSONObject.NULL:from);body.put("endsAt",to.isEmpty()?JSONObject.NULL:to);executor.execute(()->{try{Api.request(apiUrl,existing==null?"POST":"PUT",existing==null?"/api/artist-clients":"/api/artist-clients/"+existing.optLong("id"),body,accessToken);runOnUiThread(()->{toast("Персональная скидка сохранена!");loadRegularClients();});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});}catch(Exception ex){toast("Проверь скидку и даты. Скидка должна быть от 0 до 90%.");}}).show();
+ }
  private void loadPromoCodes(){
    buildPage("Мои промокоды","Создавай предложения для клиентов и управляй сроком их действия");
    feedback=message();content.addView(feedback);Button add=button("＋ Создать промокод");content.addView(add);add.setOnClickListener(v->showPromoEditor(null));
