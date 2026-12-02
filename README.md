@@ -114,20 +114,19 @@ The desktop app has a Gallery section for both roles. Artists can publish and re
 - Files are stored outside public web paths with random server filenames. Only the artist and order owner can access them.
 
 ## Current limitations / before public launch
-This is an early working desktop MVP, not a finished public product. The JavaFX client supports
-account access, order creation and queue, order discussion, revision requests, reference uploads
-and previews, status history, artist-managed pricing, and a shared artist gallery. Android client, production hosting,
-cloud object storage, database migrations, automated integration tests, rate limiting,
-email verification, password reset, refresh tokens, encrypted persistent token storage,
-malware/image-content scanning, and formal status-transition rules remain future work.
-The local upload folder must be on persistent storage; local disk uploads are not suitable
-for ephemeral hosting instances. For production, use private object storage and a managed
-database, enforce HTTPS, configure secrets, and back up the database and uploaded files.
+ArtManager now includes JavaFX desktop and native Android clients, a shared Spring Boot API,
+artist/client accounts, orders, chat and attachments, gallery, public artist profiles, pricing,
+promotions, discounts, reviews, notifications, and artist workflow tools. Before a public launch,
+complete production deployment, verify persistent storage and backups, and plan database migrations,
+rate limiting, email verification, password reset, refresh tokens, encrypted persistent token storage,
+malware/image-content scanning, and formal status-transition rules. Uploaded files are stored on the
+server filesystem, so the deployment must attach a persistent volume at the configured upload path.
+Do not use an ephemeral filesystem for gallery images, order references, or chat attachments.
 
 
 ## Mobile-ready API connectivity
 
-The REST API is shared by the Windows desktop client and future Android clients.
+The REST API is shared by the Windows desktop client and the native Android client.
 Native Android apps use the same HTTPS API base URL and send the same bearer token
 in the `Authorization` header; browser CORS rules do not apply to native Android
 network requests.
@@ -165,6 +164,39 @@ computer's LAN address while both devices share Wi-Fi, or enter the deployed HTT
 address. The server address is editable on the sign-in screen and saved on-device.
 Debug builds allow local HTTP for development; release builds require HTTPS.
 
-The first Android version includes login, registration (client or artist), API health
-check, and profile loading via the existing `/api/auth/**` and `/api/users/me` endpoints.
-The access token stays in memory and is cleared when the app process ends.
+The Android client includes account access and the artist/client workflows backed by the shared API.
+The access token currently stays in memory and is cleared when the app process ends.
+
+
+## Deploy the API to Railway
+
+The repository includes a root `Dockerfile` and `railway.toml` for deploying the Spring Boot API.
+Create a Railway project from this GitHub repository and add a PostgreSQL service. The API service
+builds from the root Dockerfile and checks readiness at `/api/health`.
+
+Configure these variables on the API service (replace `Postgres` with the exact name of your
+Railway PostgreSQL service if you named it differently):
+
+| Variable | Value |
+| --- | --- |
+| `PORT` | `8080` (Railway may inject this automatically) |
+| `DB_URL` | `jdbc:postgresql://${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}` |
+| `DB_USER` | `${{Postgres.PGUSER}}` |
+| `DB_PASSWORD` | `${{Postgres.PGPASSWORD}}` |
+| `JWT_SECRET` | A unique random secret of at least 32 bytes |
+| `ARTMANAGER_UPLOAD_DIR` | `/data/uploads` |
+| `ARTIST_REGISTRATION_CODE` | A private invitation code for artist registration |
+
+Attach a Railway Volume to the API service and mount it at `/data`. This is required: the
+application stores gallery images, order references, and chat attachments under the upload
+directory. Without the volume, uploaded files can be lost when the service is redeployed or
+restarted. Keep the PostgreSQL data in its own persistent database service and configure backups.
+
+For native Android and Windows clients, use the same HTTPS service domain as the API base URL.
+The Android sign-in screen accepts the server URL. For Windows, launch with
+`-Dartmanager.api=https://YOUR-SERVICE.up.railway.app`.
+
+Railway's Free plan has a small monthly usage credit and services sleep when idle; it is suitable
+for initial testing, not guaranteed always-on availability. Check current plan limits before
+relying on it. For a service that should remain available, choose a paid plan and monitor usage.
+Never commit database passwords, JWT secrets, or artist invitation codes to Git.
