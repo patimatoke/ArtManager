@@ -452,7 +452,7 @@ public class MainActivity extends Activity {
  private void setSpinner(Spinner s,String[] values){ArrayAdapter<String>a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(a);}
  private void pickReference(){Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("image/*");startActivityForResult(intent,4102);}
  @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
-  super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK||data==null||data.getData()==null)return;Uri uri=data.getData();if(requestCode==4102){uploadReference(uri);return;}if(requestCode==4103){uploadGalleryArtwork(uri);return;}if(requestCode==4104||requestCode==4105)uploadProfileImage(uri,requestCode);
+  super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK||data==null||data.getData()==null)return;Uri uri=data.getData();if(requestCode==4102){uploadReference(uri);return;}if(requestCode==4103){uploadGalleryArtwork(uri);return;}if(requestCode==4104||requestCode==4105){uploadProfileImage(uri,requestCode);return;}if(requestCode==4106){uploadChatAttachment(uri);return;}
  }
  private byte[] readPickedImage(Uri uri)throws Exception{return readPickedImage(uri,10*1024*1024);}
  private byte[] readPickedImage(Uri uri,int maxBytes)throws Exception{try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
