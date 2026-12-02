@@ -132,6 +132,7 @@ public class MainActivity extends Activity {
    String[] names={"Бордовый · #482b36","Тёмный винный · #35212a","Графитовый сливовый · #3b3038","Пыльный сливовый · #40343c","Тёплый бордо · #51404a","Серо-сливовый · #5a4650"};
    String[] values={"#482b36","#35212a","#3b3038","#40343c","#51404a","#5a4650"};setSpinner(colors,names);String current=p.optString("accentColor","#482b36");for(int i=0;i<values.length;i++)if(values[i].equalsIgnoreCase(current))colors.setSelection(i);content.addView(colors);
   }
+  final EditText taglineInput=tagline, specializationInput=specialization;final Spinner colorSpinner=colors;
   Button save=button("Сохранить изменения");content.addView(save);
   Button avatar=button(p.optBoolean("avatarAvailable",false)?"Изменить аватар":"Загрузить аватар");content.addView(avatar);avatar.setOnClickListener(v->pickProfileImage(4104));
   if(p.optBoolean("avatarAvailable",false)){Button remove=button("Удалить аватар");content.addView(remove);remove.setOnClickListener(v->confirmDeleteProfileImage("/api/users/me/avatar","Удалить аватар?"));}
@@ -144,7 +145,7 @@ public class MainActivity extends Activity {
    String name=display.getText().toString().trim(),about=bio.getText().toString().trim(),contact=contacts.getText().toString().trim();
    if(name.isEmpty()||name.length()>80||about.length()>1000||contact.length()>200){toast("Проверь имя (до 80 символов), описание (до 1000) и контакты (до 200).");return;}
    JSONObject profile=new JSONObject();try{profile.put("displayName",name);profile.put("bio",about);profile.put("contactInfo",contact);}catch(Exception ex){toast("Не удалось подготовить профиль.");return;}
-   JSONObject branding=null;if("ARTIST".equals(userRole)){branding=new JSONObject();try{branding.put("tagline",tagline.getText().toString().trim());branding.put("specialization",specialization.getText().toString().trim());String selected=colors.getSelectedItem().toString();branding.put("accentColor",selected.substring(selected.indexOf("#")));}catch(Exception ex){toast("Не удалось подготовить оформление.");return;}}
+   JSONObject branding=null;if("ARTIST".equals(userRole)){branding=new JSONObject();try{branding.put("tagline",taglineInput.getText().toString().trim());branding.put("specialization",specializationInput.getText().toString().trim());String selected=colorSpinner.getSelectedItem().toString();branding.put("accentColor",selected.substring(selected.indexOf("#")));}catch(Exception ex){toast("Не удалось подготовить оформление.");return;}}
    JSONObject finalBranding=branding;save.setEnabled(false);hint.setText("Сохраняем профиль…");
    executor.execute(()->{try{Api.request(apiUrl,"PATCH","/api/users/me/profile",profile,accessToken);JSONObject updated=finalBranding==null?Api.request(apiUrl,"GET","/api/users/me",null,accessToken):Api.request(apiUrl,"PATCH","/api/users/me/artist-branding",finalBranding,accessToken);runOnUiThread(()->{toast("Профиль обновлён!");showProfile(updated);});}
     catch(Exception ex){runOnUiThread(()->{save.setEnabled(true);hint.setText(friendlyError(ex));});}});
