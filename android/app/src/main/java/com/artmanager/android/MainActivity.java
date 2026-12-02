@@ -408,6 +408,8 @@ public class MainActivity extends Activity {
   a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);kind.setAdapter(a);kind.setBackgroundColor(CARD);
   if(!"CLIENT".equals(userRole)){kind.setVisibility(View.GONE);}content.addView(kind);
   Button send=button("Отправить");content.addView(send);
+  Button attach=button("＋ Прикрепить файл (изображение или PDF)");content.addView(attach);attach.setOnClickListener(v->pickChatAttachment());
+  LinearLayout chatFiles=card();content.addView(label("Вложения переписки",15,true));content.addView(chatFiles,matchWrap());loadChatAttachments(chatFiles);
   send.setOnClickListener(v->{String text=draft.getText().toString().trim();if(text.isEmpty()){toast("Напиши текст сообщения.");return;}
    JSONObject body=new JSONObject();try{body.put("type","CLIENT".equals(userRole)&&kind.getSelectedItemPosition()==1?"REVISION_REQUEST":"COMMENT");body.put("body",text);}catch(Exception ignored){}
    send.setEnabled(false);executor.execute(()->{try{Api.request(apiUrl,"POST","/api/orders/"+currentOrderId+"/messages",body,accessToken);JSONArray updated=Api.requestArray(apiUrl,"GET","/api/orders/"+currentOrderId+"/messages",null,accessToken);runOnUiThread(()->showChat(updated));}
@@ -419,8 +421,11 @@ public class MainActivity extends Activity {
   if(messages.length()==0){box.addView(label("Сообщений пока нет. Начни разговор!",14,false));return;}
   for(int i=0;i<messages.length();i++){JSONObject m=messages.optJSONObject(i);if(m==null)continue;
    String author=m.optString("authorName","Участник");String type="REVISION_REQUEST".equals(m.optString("type"))?" · запрос на исправление":"";
-   TextView bubble=label(author+type+"\n"+m.optString("body",""),14,false);
-   bubble.setPadding(dp(12),dp(10),dp(12),dp(10));bubble.setBackgroundColor(BG);
+   boolean own=m.optLong("authorId",-1)==currentUserId;
+   LinearLayout bubble=new LinearLayout(this);bubble.setOrientation(LinearLayout.VERTICAL);bubble.setPadding(dp(12),dp(10),dp(12),dp(10));bubble.setBackgroundColor(BG);
+   bubble.addView(label(author+type+"\n"+m.optString("body",""),14,false));
+   String stamp=m.optString("createdAt","");if(!m.isNull("editedAt"))stamp+=" · изменено";bubble.addView(label(stamp,10,false));
+   if(own){LinearLayout actions=new LinearLayout(this);Button edit=button("Изменить"),remove=button("Удалить");actions.addView(edit);actions.addView(remove);bubble.addView(actions);edit.setOnClickListener(v->editChatMessage(m));remove.setOnClickListener(v->deleteChatMessage(m.optLong("id")));}
    LinearLayout.LayoutParams lp=matchWrap();lp.bottomMargin=dp(8);box.addView(bubble,lp);
   }
  }
