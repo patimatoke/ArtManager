@@ -112,6 +112,7 @@ public class MainActivity extends Activity {
   addInfo("Сервер",apiUrl);
   TextView note=message(); note.setText("Общий аккаунт: заказы синхронизируются через сервер ArtManager."); content.addView(note);
   Button edit=button("✎ Редактировать профиль");content.addView(edit);edit.setOnClickListener(v->showProfileEditor(p));
+  if("ARTIST".equals(userRole)){Button priceManager=button("₽ Мой прайс-лист");content.addView(priceManager);priceManager.setOnClickListener(v->loadPriceManager());}
   Button orders=button("Мои заказы"); content.addView(orders); orders.setOnClickListener(v->loadOrders());
   Button gallery=button("Галерея работ"); content.addView(gallery); gallery.setOnClickListener(v->loadGallery());
   if("CLIENT".equals(userRole)){Button create=button("＋ Создать заказ");content.addView(create);create.setOnClickListener(v->showCreateOrder());Button artists=button("Найти художника");content.addView(artists);artists.setOnClickListener(v->loadArtists());}
@@ -196,7 +197,7 @@ public class MainActivity extends Activity {
   executor.execute(()->{try{
    JSONObject profile=Api.request(apiUrl,"GET","/api/artists/"+artistId,null,null);
    JSONArray reviews=Api.requestArray(apiUrl,"GET","/api/artists/"+artistId+"/reviews",null,null);
-   JSONArray prices=Api.requestArray(apiUrl,"GET","/api/prices",null,accessToken);
+   JSONArray prices=Api.requestArray(apiUrl,"GET","/api/artists/"+artistId+"/prices",null,null);
    runOnUiThread(()->renderPublicArtist(profile,reviews,prices));
   }catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
  }
@@ -244,6 +245,13 @@ public class MainActivity extends Activity {
   }
   Button back=button("← К каталогу художников");content.addView(back);back.setOnClickListener(v->loadArtists());
   Button orders=button("Перейти к моим заказам");content.addView(orders);orders.setOnClickListener(v->loadOrders());
+ }
+ private void loadPriceManager(){
+  buildPage("Мой прайс-лист","Создавай собственные услуги и устанавливай цены в рублях");feedback=message();content.addView(feedback);Button add=button("＋ Добавить услугу");content.addView(add);add.setOnClickListener(v->showPriceEditor(null));Button refresh=button("Обновить прайс-лист");content.addView(refresh);refresh.setOnClickListener(v->loadPriceManager());executor.execute(()->{try{JSONArray rows=Api.requestArray(apiUrl,"GET","/api/prices",null,accessToken);runOnUiThread(()->renderPriceManager(rows));}catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
+ }
+ private void renderPriceManager(JSONArray rows){if(feedback!=null)content.removeView(feedback);if(rows.length()==0)content.addView(label("Пока нет услуг. Добавь первую позицию в прайс-лист.",14,false));for(int i=0;i<rows.length();i++){JSONObject p=rows.optJSONObject(i);if(p==null)continue;long id=p.optLong("id");LinearLayout item=card();item.addView(label(p.optString("title","Услуга"),17,true));item.addView(label(typeName(p.optString("orderType",""))+" · "+("DETAILED".equals(p.optString("backgroundType"))?"Детализированный фон":"Без фона"),12,false));item.addView(label(p.optString("price","—")+" ₽",19,true));String d=p.optString("description","");if(!d.isEmpty())item.addView(label(d,13,false));Button edit=button("Изменить");item.addView(edit);edit.setOnClickListener(v->showPriceEditor(p));Button remove=button("Удалить из прайс-листа");item.addView(remove);remove.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Убрать услугу?").setMessage("Она перестанет отображаться клиентам. Созданные заказы сохранят свою цену.").setNegativeButton("Отмена",null).setPositiveButton("Убрать",(d0,w)->executor.execute(()->{try{Api.delete(apiUrl,"/api/prices/"+id,accessToken);runOnUiThread(()->{toast("Услуга удалена.");loadPriceManager();});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}})).show());content.addView(item,matchWrap());}Button back=button("← В профиль");content.addView(back);back.setOnClickListener(v->executor.execute(()->{try{JSONObject p=Api.request(apiUrl,"GET","/api/users/me",null,accessToken);runOnUiThread(()->showProfile(p));}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}}));
+ }
+ private void showPriceEditor(JSONObject existing){buildPage(existing==null?"Новая услуга":"Редактирование услуги","Настрой цену и параметры своей работы");EditText title=field("Название услуги",existing==null?"":existing.optString("title",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);EditText price=field("Цена в рублях",existing==null?"":existing.optString("price",""),InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);EditText description=field("Описание и что входит в услугу",existing==null?"":existing.optString("description",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);Spinner type=spinner();setSpinner(type,new String[]{"Скетч","Лайнарт","Цветная работа","Полная иллюстрация"});Spinner bg=spinner();setSpinner(bg,new String[]{"Без фона","Детализированный фон"});if(existing!=null){type.setSelection(typeIndex(existing.optString("orderType","SKETCH")));bg.setSelection("DETAILED".equals(existing.optString("backgroundType"))?1:0);}content.addView(label("Название",14,true));content.addView(title);content.addView(label("Тип работы",14,true));content.addView(type);content.addView(label("Фон",14,true));content.addView(bg);content.addView(label("Стоимость",14,true));content.addView(price);content.addView(label("Описание",14,true));content.addView(description);TextView hint=message();hint.setText("Цена в рублях. До 120 символов в названии и 500 в описании.");content.addView(hint);Button save=button(existing==null?"Добавить услугу":"Сохранить изменения");content.addView(save);save.setOnClickListener(v->{String t=title.getText().toString().trim(),amount=price.getText().toString().trim().replace(',','.'),desc=description.getText().toString().trim();if(t.isEmpty()||t.length()>120||desc.length()>500){toast("Проверь название и описание.");return;}try{java.math.BigDecimal n=new java.math.BigDecimal(amount);if(n.signum()<=0||n.scale()>2||n.precision()-n.scale()>8)throw new NumberFormatException();}catch(Exception ex){toast("Укажи цену, например 1500 или 1500.50.");return;}String[] types={"SKETCH","LINEART","FULL_COLOR","FULL_ILLUSTRATION"};JSONObject body=new JSONObject();try{body.put("title",t);body.put("orderType",types[type.getSelectedItemPosition()]);body.put("backgroundType",bg.getSelectedItemPosition()==1?"DETAILED":"NONE");body.put("price",new java.math.BigDecimal(amount));body.put("description",desc);}catch(Exception ex){toast("Не удалось подготовить услугу.");return;}save.setEnabled(false);executor.execute(()->{try{Api.request(apiUrl,existing==null?"POST":"PUT",existing==null?"/api/prices":"/api/prices/"+existing.optLong("id"),body,accessToken);runOnUiThread(()->{toast(existing==null?"Услуга добавлена!":"Изменения сохранены!");loadPriceManager();});}catch(Exception ex){runOnUiThread(()->{save.setEnabled(true);hint.setText(friendlyError(ex));});}});});Button cancel=button("← К прайс-листу");content.addView(cancel);cancel.setOnClickListener(v->loadPriceManager());
  }
  private void loadPublicImageInto(ImageView target,String path){
   executor.execute(()->{try{byte[] bytes=Api.download(apiUrl,path,null);android.graphics.Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length);runOnUiThread(()->{if(bitmap!=null)target.setImageBitmap(bitmap);});}catch(Exception ex){android.util.Log.w("ArtManager","Не удалось загрузить изображение профиля",ex);}});
@@ -344,9 +352,10 @@ public class MainActivity extends Activity {
  private void showCreateOrder(long preferredArtistId) {
   buildPage("Новый заказ","Выбери художника и опиши свою идею");
   feedback=message();feedback.setText("Загружаем художников и прайс-листы…");content.addView(feedback);
-  executor.execute(()->{try{JSONArray artists=Api.requestArray(apiUrl,"GET","/api/artists",null,null);JSONArray prices=Api.requestArray(apiUrl,"GET","/api/prices",null,accessToken);runOnUiThread(()->renderCreateOrder(artists,prices,preferredArtistId));}
+  executor.execute(()->{try{JSONArray artists=Api.requestArray(apiUrl,"GET","/api/artists",null,null);JSONArray prices=preferredArtistId>0?Api.requestArray(apiUrl,"GET","/api/artists/"+preferredArtistId+"/prices",null,null):new JSONArray();runOnUiThread(()->renderCreateOrder(artists,prices,preferredArtistId));}
    catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
  }
+ private void setPriceSpinner(Spinner spinner,JSONArray prices){String[] names=new String[prices.length()+1];names[0]="Без выбранной услуги";for(int i=0;i<prices.length();i++){JSONObject p=prices.optJSONObject(i);names[i+1]=p==null?"Услуга":p.optString("title","Услуга")+" — "+p.optString("price")+" ₽";}setSpinner(spinner,names);}
  private void renderCreateOrder(JSONArray artists,JSONArray prices,long preferredArtistId) {
   content.removeView(feedback);
   if(artists.length()==0){content.addView(message());toast("Пока нет доступных художников.");return;}
@@ -360,9 +369,11 @@ public class MainActivity extends Activity {
   if(preferredArtistId>0){for(int i=0;i<artists.length();i++){JSONObject a=artists.optJSONObject(i);if(a!=null&&a.optLong("id")==preferredArtistId){artistSpinner.setSelection(i);break;}}}
   content.addView(artistSpinner);
   content.addView(label("Услуга из прайс-листа",14,true));
-  Spinner priceSpinner=spinner();String[] priceNames=new String[prices.length()+1];priceNames[0]="Без выбранной услуги";
-  for(int i=0;i<prices.length();i++){JSONObject p=prices.optJSONObject(i);priceNames[i+1]=p==null?"Услуга":p.optString("title","Услуга")+" — "+p.optString("price")+" ₽";}
-  setSpinner(priceSpinner,priceNames);content.addView(priceSpinner);
+  Spinner priceSpinner=spinner();setPriceSpinner(priceSpinner,prices);content.addView(priceSpinner);
+  artistSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+   @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){JSONObject selected=artists.optJSONObject(position);if(selected==null)return;priceSpinner.setEnabled(false);executor.execute(()->{try{JSONArray own=Api.requestArray(apiUrl,"GET","/api/artists/"+selected.optLong("id")+"/prices",null,null);runOnUiThread(()->{setPriceSpinner(priceSpinner,own);priceSpinner.setEnabled(true);});}catch(Exception ex){runOnUiThread(()->{setPriceSpinner(priceSpinner,new JSONArray());priceSpinner.setEnabled(true);toast(friendlyError(ex));});}});}
+   @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
+  });
   content.addView(label("Тип работы",14,true));Spinner typeSpinner=spinner();setSpinner(typeSpinner,new String[]{"Скетч","Лайнарт","Цветная работа","Полная иллюстрация"});content.addView(typeSpinner);
   content.addView(label("Фон",14,true));Spinner bgSpinner=spinner();setSpinner(bgSpinner,new String[]{"Без фона","Детализированный"});content.addView(bgSpinner);
   priceSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){

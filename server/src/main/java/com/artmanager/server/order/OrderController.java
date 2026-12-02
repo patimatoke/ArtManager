@@ -59,8 +59,8 @@ public class OrderController {
         BigDecimal agreedPrice = null;
         String priceTitle = null;
         if (request.priceItemId() != null) {
-            PriceItem item = prices.findByIdAndActiveTrue(request.priceItemId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected price is no longer available."));
+            PriceItem item = prices.findByIdAndArtist_IdAndActiveTrue(request.priceItemId(), artist.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected price does not belong to this artist or is no longer available."));
             if (item.getOrderType() != request.orderType() || item.getBackgroundType() != request.backgroundType()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected price does not match the order options.");
             }
