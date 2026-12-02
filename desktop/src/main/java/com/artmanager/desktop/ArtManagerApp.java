@@ -437,7 +437,7 @@ public class ArtManagerApp extends Application {
             runAsync(()->mapper.readValue(api.get("/api/artists/"+selectedArtistId+"/prices"),new TypeReference<List<Map<String,Object>>>(){}),rows->{
                 String previous=priceChoice.getValue();priceChoice.getItems().clear();priceIds.clear();
                 for(Map<String,Object> item:rows)if(item.get("orderType").equals(type.getValue())&&item.get("backgroundType").equals(background.getValue())){
-                    String label=item.get("title")+" — "+item.get("price")+" ₽";priceChoice.getItems().add(label);priceIds.put(label,((Number)item.get("id")).longValue());}
+                    String label=item.get("title")+" — "+(Boolean.TRUE.equals(item.get("discountActive"))?item.get("effectivePrice")+" ₽ (−"+item.get("discountPercent")+"%, было "+item.get("price")+" ₽)":item.get("price")+" ₽");priceChoice.getItems().add(label);priceIds.put(label,((Number)item.get("id")).longValue());}
                 if(previous!=null&&priceIds.containsKey(previous))priceChoice.setValue(previous);else priceChoice.setValue(null);
                 if(priceChoice.getItems().isEmpty())priceChoice.setPromptText("У этого художника пока нет услуги для выбранных параметров");
             },status);
@@ -1166,34 +1166,30 @@ public class ArtManagerApp extends Application {
         Label heading=new Label("Прайс-лист");heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
         ListView<Map<String,Object>> items=new ListView<>();items.setPrefHeight(220);
         items.setCellFactory(v->new ListCell<>(){@Override protected void updateItem(Map<String,Object> p,boolean empty){
-            super.updateItem(p,empty);setText(empty||p==null?null:p.get("title")+" · "+p.get("orderType")+" · "+p.get("backgroundType")+" · "+p.get("price")+" ₽");}});
-        TextField title=field("Название услуги");ComboBox<String> type=new ComboBox<>();
-        type.getItems().addAll("SKETCH","LINEART","FULL_COLOR","FULL_ILLUSTRATION");type.setValue("FULL_COLOR");
+            super.updateItem(p,empty);setText(empty||p==null?null:p.get("title")+" · "+p.get("price")+" ₽"+(Boolean.TRUE.equals(p.get("discountActive"))?" → "+p.get("effectivePrice")+" ₽ (−"+p.get("discountPercent")+"%)":(p.get("discountPercent")!=null?" · скидка "+p.get("discountPercent")+"%":"")));}});
+        TextField title=field("Название услуги");ComboBox<String> type=new ComboBox<>();type.getItems().addAll("SKETCH","LINEART","FULL_COLOR","FULL_ILLUSTRATION");type.setValue("FULL_COLOR");
         ComboBox<String> background=new ComboBox<>();background.getItems().addAll("NONE","DETAILED");background.setValue("NONE");
-        TextField price=field("Цена в рублях, например 1500.00");TextField description=field("Описание (необязательно)");
-        Label feedback=new Label();Button save=new Button("Добавить услугу"),remove=new Button("Убрать из прайс-листа"),clear=new Button("Очистить");
-        final Long[] editing={null};
-        Runnable reset=()->{editing[0]=null;items.getSelectionModel().clearSelection();title.clear();price.clear();description.clear();
-            type.setValue("FULL_COLOR");background.setValue("NONE");save.setText("Добавить услугу");};
-        Runnable refresh=()->runAsync(()->mapper.readValue(api.get("/api/prices"),new TypeReference<List<Map<String,Object>>>(){}),
-            rows->items.getItems().setAll(rows),feedback);
-        items.getSelectionModel().selectedItemProperty().addListener((o,old,p)->{if(p==null)return;editing[0]=((Number)p.get("id")).longValue();
-            title.setText(String.valueOf(p.get("title")));type.setValue(String.valueOf(p.get("orderType")));
-            background.setValue(String.valueOf(p.get("backgroundType")));price.setText(String.valueOf(p.get("price")));
-            description.setText(p.get("description")==null?"":String.valueOf(p.get("description")));save.setText("Сохранить изменения");});
-        save.setOnAction(e->{try{BigDecimal amount=new BigDecimal(price.getText().trim().replace(',','.'));
-            Map<String,Object> request=new LinkedHashMap<>();request.put("title",title.getText().trim());request.put("orderType",type.getValue());
-            request.put("backgroundType",background.getValue());request.put("price",amount);request.put("description",description.getText().trim());
-            runAsync(()->editing[0]==null?api.post("/api/prices",request):api.put("/api/prices/"+editing[0],request),
-                result->{feedback.setText("Прайс-лист сохранён.");reset.run();refresh.run();},feedback);
-        }catch(NumberFormatException ex){feedback.setText("Введите цену числом, например 1500 или 1500.50.");}});
-        remove.setOnAction(e->{if(editing[0]==null){feedback.setText("Выберите услугу в списке.");return;}Long id=editing[0];
-            runAsync(()->{api.delete("/api/prices/"+id);return true;},r->{feedback.setText("Услуга убрана из прайс-листа.");reset.run();refresh.run();},feedback);});
+        TextField price=field("Обычная цена в рублях, например 1500.00");TextField description=field("Описание (необязательно)");
+        TextField discount=field("Скидка в процентах (1–90, необязательно)");TextField starts=field("Начало акции: ГГГГ-ММ-ДД");TextField ends=field("Окончание акции: ГГГГ-ММ-ДД");
+        Label feedback=new Label();Button save=new Button("Добавить услугу"),remove=new Button("Убрать из прайс-листа"),clear=new Button("Очистить");final Long[] editing={null};
+        Runnable reset=()->{editing[0]=null;items.getSelectionModel().clearSelection();title.clear();price.clear();description.clear();discount.clear();starts.clear();ends.clear();type.setValue("FULL_COLOR");background.setValue("NONE");save.setText("Добавить услугу");};
+        Runnable refresh=()->runAsync(()->mapper.readValue(api.get("/api/prices"),new TypeReference<List<Map<String,Object>>>(){}),rows->items.getItems().setAll(rows),feedback);
+        items.getSelectionModel().selectedItemProperty().addListener((o,old,p)->{if(p==null)return;editing[0]=((Number)p.get("id")).longValue();title.setText(String.valueOf(p.get("title")));type.setValue(String.valueOf(p.get("orderType")));background.setValue(String.valueOf(p.get("backgroundType")));price.setText(String.valueOf(p.get("price")));description.setText(p.get("description")==null?"":String.valueOf(p.get("description")));discount.setText(p.get("discountPercent")==null?"":String.valueOf(p.get("discountPercent")));starts.setText(p.get("discountStartsAt")==null?"":String.valueOf(p.get("discountStartsAt")));ends.setText(p.get("discountEndsAt")==null?"":String.valueOf(p.get("discountEndsAt")));save.setText("Сохранить изменения");});
+        save.setOnAction(e->{try{
+            BigDecimal amount=new BigDecimal(price.getText().trim().replace(',','.'));if(amount.signum()<=0||amount.scale()>2)throw new NumberFormatException();
+            Integer percent=discount.getText().trim().isEmpty()?null:Integer.valueOf(discount.getText().trim());if(percent!=null&&(percent<1||percent>90))throw new IllegalArgumentException("Скидка должна быть от 1 до 90%.");
+            java.time.LocalDate startDate=starts.getText().trim().isEmpty()?null:java.time.LocalDate.parse(starts.getText().trim()),endDate=ends.getText().trim().isEmpty()?null:java.time.LocalDate.parse(ends.getText().trim());
+            if(percent==null&&(startDate!=null||endDate!=null))throw new IllegalArgumentException("Для дат акции сначала укажите скидку.");
+            if(startDate!=null&&endDate!=null&&endDate.isBefore(startDate))throw new IllegalArgumentException("Дата окончания не может быть раньше начала.");
+            Map<String,Object> request=new LinkedHashMap<>();request.put("title",title.getText().trim());request.put("orderType",type.getValue());request.put("backgroundType",background.getValue());request.put("price",amount);request.put("description",description.getText().trim());request.put("discountPercent",percent);request.put("discountStartsAt",startDate);request.put("discountEndsAt",endDate);
+            runAsync(()->editing[0]==null?api.post("/api/prices",request):api.put("/api/prices/"+editing[0],request),result->{feedback.setText("Прайс-лист и акция сохранены.");reset.run();refresh.run();},feedback);
+        }catch(NumberFormatException ex){feedback.setText("Проверь цену, процент и даты в формате ГГГГ-ММ-ДД.");}catch(IllegalArgumentException ex){feedback.setText(ex.getMessage()==null?"Проверь данные акции.":ex.getMessage());}});
+        remove.setOnAction(e->{if(editing[0]==null){feedback.setText("Выберите услугу в списке.");return;}Long id=editing[0];runAsync(()->{api.delete("/api/prices/"+id);return true;},r->{feedback.setText("Услуга убрана из прайс-листа.");reset.run();refresh.run();},feedback);});
         clear.setOnAction(e->reset.run());
-        details.getChildren().setAll(heading,items,title,new Label("Тип работы"),type,new Label("Фон"),background,
-            price,description,new HBox(8,save,remove,clear),feedback);refresh.run();
+        details.getChildren().setAll(heading,items,title,new Label("Тип работы"),type,new Label("Фон"),background,price,description,
+            new Label("Акция — необязательно"),discount,starts,ends,new Label("Обе даты включаются в период акции. Оставьте процент пустым, чтобы отключить скидку."),
+            new HBox(8,save,remove,clear),feedback);refresh.run();
     }
-
 
     private void showProfile(VBox details, Label userLabel) {
         Label heading = new Label("Личный кабинет");
