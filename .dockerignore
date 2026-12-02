@@ -1,0 +1,11 @@
+.git
+.github
+**/target
+**/.gradle
+**/build
+.idea
+.vscode
+android
+desktop
+artmanager-uploads
+*.iml
