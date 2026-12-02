@@ -543,7 +543,7 @@ private void showCreateOrder(){showCreateOrder(-1L);}
    String description=work.optString("description","");if(!description.isEmpty())item.addView(label(description,14,false));
    if(!category.isEmpty())item.addView(label("Категория: "+category,12,false));
    item.addView(label("ARTIST".equals(userRole)?(work.optBoolean("publicVisible",true)?"Опубликовано для клиентов":"Приватная работа"):"Работа художника: "+work.optString("artistName",""),12,false));
-   Button preview=button("Посмотреть изображение");item.addView(preview);preview.setOnClickListener(v->previewArtwork(id,title));
+   Button preview=button("Посмотреть изображение");item.addView(preview);preview.setOnClickListener(v->previewArtwork(works,i));
    if("ARTIST".equals(userRole)){
     Button presentation=button("Настроить портфолио");item.addView(presentation);presentation.setOnClickListener(v->editArtworkPresentation(work));
     Button visibility=button(work.optBoolean("publicVisible",true)?"Скрыть от клиентов":"Опубликовать для клиентов");item.addView(visibility);visibility.setOnClickListener(v->setArtworkVisibility(work,!work.optBoolean("publicVisible",true)));
@@ -576,10 +576,33 @@ private void showCreateOrder(){showCreateOrder(-1L);}
    pendingGalleryTitle=t;pendingGalleryDescription=d;pendingGalleryCategory=values[categories.getSelectedItemPosition()];Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("image/*");startActivityForResult(intent,4103);});
   Button back=button("← Назад в галерею");content.addView(back);back.setOnClickListener(v->loadGallery());
  }
- private void previewArtwork(long id,String title){
-  toast("Загружаем иллюстрацию…");executor.execute(()->{try{byte[] bytes=Api.download(apiUrl,"/api/gallery/"+id+"/file",accessToken);android.graphics.Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
-   runOnUiThread(()->{if(bitmap==null){toast("Не удалось открыть изображение.");return;}ImageView image=new ImageView(this);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);image.setMaxHeight(dp(560));image.setScaleType(ImageView.ScaleType.FIT_CENTER);new AlertDialog.Builder(this).setTitle(title).setView(image).setPositiveButton("Закрыть",null).show();});}
-   catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});
+ private void previewArtwork(JSONArray works,int startIndex){
+  showArtworkDetail(works,startIndex);
+ }
+ private void showArtworkDetail(JSONArray works,int index){
+  if(index<0||index>=works.length())return;
+  JSONObject work=works.optJSONObject(index);if(work==null)return;
+  long id=work.optLong("id");String title=work.optString("title","Без названия");
+  LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(dp(12),dp(8),dp(12),dp(8));
+  ImageView image=new ImageView(this);image.setAdjustViewBounds(true);image.setMaxHeight(dp(440));image.setScaleType(ImageView.ScaleType.FIT_CENTER);layout.addView(image,new LinearLayout.LayoutParams(-1,-2));
+  TextView info=label("",14,false);layout.addView(info);
+  TextView loading=label("Загружаем изображение…",13,false);layout.addView(loading);
+  LinearLayout navigation=new LinearLayout(this);navigation.setOrientation(LinearLayout.HORIZONTAL);
+  Button previous=button("← Назад"),next=button("Далее →");navigation.addView(previous,new LinearLayout.LayoutParams(0,-2,1));navigation.addView(next,new LinearLayout.LayoutParams(0,-2,1));layout.addView(navigation);
+  previous.setEnabled(index>0);next.setEnabled(index<works.length()-1);
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setView(layout).setNegativeButton("Закрыть",null).create();
+  previous.setOnClickListener(v->{dialog.dismiss();showArtworkDetail(works,index-1);});
+  next.setOnClickListener(v->{dialog.dismiss();showArtworkDetail(works,index+1);});
+  String description=work.optString("description","");String category=work.optString("category","");
+  StringBuilder details=new StringBuilder();if(!category.isEmpty())details.append("Категория: ").append(category);
+  if(!description.isEmpty()){if(details.length()>0)details.append("\n");details.append(description);}
+  if(work.optBoolean("featured",false)){if(details.length()>0)details.append("\n");details.append("★ Избранная работа");}
+  if(!"ARTIST".equals(userRole)){if(details.length()>0)details.append("\n");details.append("Художник: ").append(work.optString("artistName",""));}
+  details.append("\nРабота ").append(index+1).append(" из ").append(works.length());
+  info.setText(details.toString());dialog.show();
+  executor.execute(()->{try{byte[] bytes=Api.download(apiUrl,"/api/gallery/"+id+"/file",accessToken);android.graphics.Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+   runOnUiThread(()->{if(!dialog.isShowing())return;loading.setVisibility(View.GONE);if(bitmap==null){loading.setVisibility(View.VISIBLE);loading.setText("Не удалось открыть изображение.");return;}image.setImageBitmap(bitmap);});}
+   catch(Exception ex){runOnUiThread(()->{if(dialog.isShowing()){loading.setText(friendlyError(ex));}});}});
  }
  private void setArtworkVisibility(JSONObject work,boolean visible){
   JSONObject body=new JSONObject();try{body.put("publicVisible",visible);body.put("featured",work.optBoolean("featured",false));body.put("displayOrder",work.optInt("displayOrder",0));body.put("category",work.isNull("category")?"":work.optString("category",""));}catch(Exception ex){toast("Не удалось подготовить изменения.");return;}
