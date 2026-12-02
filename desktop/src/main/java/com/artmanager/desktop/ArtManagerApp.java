@@ -65,7 +65,10 @@ public class ArtManagerApp extends Application {
         Label info = new Label("Войдите или создайте аккаунт");
         Button register = new Button("Создать аккаунт");
         Button login = new Button("Войти");
+        Button forgotPassword = new Button("Забыли пароль?");
         register.setMaxWidth(Double.MAX_VALUE); login.setMaxWidth(Double.MAX_VALUE);
+        forgotPassword.setMaxWidth(Double.MAX_VALUE);
+        forgotPassword.setOnAction(e -> showPasswordReset(email.getText(), info));
         register.setOnAction(e -> runAsync(() -> {
             Map<String,Object> request = new LinkedHashMap<>();
             request.put("displayName", name.getText()); request.put("email", email.getText());
@@ -79,7 +82,7 @@ public class ArtManagerApp extends Application {
             Map.of("email",email.getText(),"password",password.getText())),
             response -> { acceptLogin(response); showDashboard(); }, info));
         VBox card = new VBox(13,title,new Label("Творческое пространство для художников и клиентов"),
-            name,email,password,role,invite,register,login,info);
+            name,email,password,role,invite,register,login,forgotPassword,info);
         card.setPadding(new Insets(34)); card.setMaxWidth(430);
         card.getStyleClass().add("auth-card");
         StackPane root = new StackPane(card); root.setPadding(new Insets(25));
@@ -87,6 +90,61 @@ public class ArtManagerApp extends Application {
         Scene scene = new Scene(root, 1000, 700);
         applyTheme(scene);
         stage.setScene(scene);
+    }
+
+
+    private void showPasswordReset(String initialEmail, Label feedback) {
+        TextInputDialog emailDialog = new TextInputDialog(initialEmail == null ? "" : initialEmail.trim());
+        emailDialog.setTitle("Восстановление пароля");
+        emailDialog.setHeaderText("Укажи почту своего аккаунта");
+        emailDialog.setContentText("Электронная почта:");
+        Optional<String> emailValue = emailDialog.showAndWait();
+        if (emailValue.isEmpty() || emailValue.get().isBlank()) return;
+
+        String resetEmail = emailValue.get().trim();
+        runAsync(() -> api.post("/api/auth/password-reset/request", Map.of("email", resetEmail)),
+            response -> {
+                feedback.setText("Если аккаунт существует, код отправлен на почту.");
+                TextInputDialog codeDialog = new TextInputDialog();
+                codeDialog.setTitle("Код подтверждения");
+                codeDialog.setHeaderText("Проверь почту");
+                codeDialog.setContentText("Введи шестизначный код:");
+                Optional<String> codeValue = codeDialog.showAndWait();
+                if (codeValue.isEmpty() || codeValue.get().isBlank()) return;
+
+                String resetCode = codeValue.get().trim();
+                Dialog<ButtonType> passwordDialog = new Dialog<>();
+                passwordDialog.initOwner(stage);
+                passwordDialog.setTitle("Новый пароль");
+                passwordDialog.setHeaderText("Придумай новый пароль");
+                PasswordField newPassword = new PasswordField();
+                newPassword.setPromptText("Новый пароль (минимум 8 символов)");
+                PasswordField confirmPassword = new PasswordField();
+                confirmPassword.setPromptText("Повтори новый пароль");
+                VBox fields = new VBox(10, newPassword, confirmPassword);
+                fields.setPadding(new Insets(12));
+                DialogPane pane = passwordDialog.getDialogPane();
+                pane.setContent(fields);
+                pane.getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+                passwordDialog.setResultConverter(button -> button);
+                Optional<ButtonType> choice = passwordDialog.showAndWait();
+                if (choice.isEmpty() || choice.get() != ButtonType.OK) return;
+
+                String passwordValue = newPassword.getText();
+                String confirmation = confirmPassword.getText();
+                if (passwordValue.length() < 8 || passwordValue.length() > 72) {
+                    feedback.setText("Пароль должен содержать от 8 до 72 символов.");
+                    return;
+                }
+                if (!passwordValue.equals(confirmation)) {
+                    feedback.setText("Пароли не совпадают. Попробуй ещё раз.");
+                    return;
+                }
+                runAsync(() -> api.post("/api/auth/password-reset/confirm",
+                    Map.of("email", resetEmail, "code", resetCode, "newPassword", passwordValue)),
+                    result -> feedback.setText("Пароль изменён! Теперь можно войти с новым паролем."),
+                    feedback);
+            }, feedback);
     }
 
     private void acceptLogin(Map<String,Object> response) {
