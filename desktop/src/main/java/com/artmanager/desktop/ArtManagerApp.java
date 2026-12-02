@@ -506,9 +506,9 @@ public class ArtManagerApp extends Application {
             "\nОписание: "+order.get("description")+"\nПерсонаж: "+Objects.toString(order.get("characterDetails"),"—"));
         data.setWrapText(true);
         data.setStyle("-fx-text-fill:#cfc4ca;-fx-padding:10;-fx-background-color:#1d191e;-fx-background-radius:10;");
-        final Long chatOrderId = selectedOrderId;
-        VBox messagesBox=new VBox(10); messagesBox.setPadding(new Insets(10));
-        ScrollPane messageScroll=new ScrollPane(messagesBox);
+        final Long id = selectedOrderId;
+        VBox box=new VBox(10); box.setPadding(new Insets(10));
+        ScrollPane messageScroll=new ScrollPane(box);
         messageScroll.setFitToWidth(true); messageScroll.setPrefHeight(260);
         messageScroll.setStyle("-fx-background:#121013;-fx-background-color:#121013;");
         TextArea messageText=new TextArea(); messageText.setPromptText("Напишите сообщение..."); messageText.setPrefRowCount(2);
@@ -523,9 +523,9 @@ public class ArtManagerApp extends Application {
             String body=messageText.getText().trim();
             if(body.isEmpty()) return;
             String type="Запрос на исправления".equals(messageType.getValue()) ? "REVISION_REQUEST" : "COMMENT";
-            runAsync(() -> api.post("/api/orders/"+chatOrderId+"/messages",
+            runAsync(() -> api.post("/api/orders/"+id+"/messages",
                 Map.of("type",type,"body",body)),
-                saved -> { messageText.clear(); loadMessages(chatOrderId,messagesBox); refreshNotificationCount(notificationsButton); },
+                saved -> { messageText.clear(); loadMessages(id,box); refreshNotificationCount(notificationsButton); },
                 status);
         });
         Button attach=new Button("Прикрепить референс");
@@ -649,7 +649,7 @@ public class ArtManagerApp extends Application {
         details.getChildren().setAll(title,orderMeta,data,chatHeading,chatHint,messageScroll,messageType,messageText,send,
             attach,refreshRefs,refsBox,new Label("Файлы переписки"),addAttachment,refreshAttachments,attachmentsBox,
             history,historyBox,controls,status);
-        loadMessages(selectedOrderId,messagesBox); loadReferences(selectedOrderId,refsBox);
+        loadMessages(selectedOrderId,box); loadReferences(selectedOrderId,refsBox);
         loadAttachments(selectedOrderId,attachmentsBox);
     }
 
@@ -1558,8 +1558,8 @@ public class ArtManagerApp extends Application {
                     if(m.get("editedAt")!=null){Label edited=new Label("изменено");edited.setStyle("-fx-text-fill:#81747b;-fx-font-size:9px;");bubble.getChildren().add(edited);}
                     if(own){
                         HBox actions=new HBox(5);Button edit=new Button("Изменить"),remove=new Button("Удалить");
-                        edit.setOnAction(ev->{TextInputDialog dialog=new TextInputDialog(Objects.toString(m.get("body"),""));dialog.initOwner(stage);dialog.setTitle("Изменить сообщение");dialog.setHeaderText("Отредактируйте текст");dialog.showAndWait().ifPresent(value->{if(!value.isBlank())runAsync(()->api.patch("/api/orders/"+chatOrderId+"/messages/"+m.get("id"),Map.of("body",value.trim())),saved->loadMessages(chatOrderId,messagesBox),status);});});
-                        remove.setOnAction(ev->{Alert confirm=new Alert(Alert.AlertType.CONFIRMATION,"Сообщение будет удалено у обоих участников.",ButtonType.CANCEL,ButtonType.OK);confirm.initOwner(stage);confirm.setHeaderText("Удалить сообщение?");confirm.showAndWait().filter(choice->choice==ButtonType.OK).ifPresent(choice->runAsync(()->{api.delete("/api/orders/"+chatOrderId+"/messages/"+m.get("id"));return true;},saved->loadMessages(chatOrderId,messagesBox),status));});
+                        edit.setOnAction(ev->{TextInputDialog dialog=new TextInputDialog(Objects.toString(m.get("body"),""));dialog.initOwner(stage);dialog.setTitle("Изменить сообщение");dialog.setHeaderText("Отредактируйте текст");dialog.showAndWait().ifPresent(value->{if(!value.isBlank())runAsync(()->api.patch("/api/orders/"+id+"/messages/"+m.get("id"),Map.of("body",value.trim())),saved->loadMessages(id,box),status);});});
+                        remove.setOnAction(ev->{Alert confirm=new Alert(Alert.AlertType.CONFIRMATION,"Сообщение будет удалено у обоих участников.",ButtonType.CANCEL,ButtonType.OK);confirm.initOwner(stage);confirm.setHeaderText("Удалить сообщение?");confirm.showAndWait().filter(choice->choice==ButtonType.OK).ifPresent(choice->runAsync(()->{api.delete("/api/orders/"+id+"/messages/"+m.get("id"));return true;},saved->loadMessages(id,box),status));});
                         actions.getChildren().addAll(edit,remove);bubble.getChildren().add(actions);
                     }
                     bubble.setMaxWidth(520);
