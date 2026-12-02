@@ -1131,10 +1131,8 @@ public class ArtManagerApp extends Application {
         open.setOnAction(e -> {
             Map<String,Object> selected = items.getSelectionModel().getSelectedItem();
             if (selected == null) { feedback.setText("Сначала выберите работу."); return; }
-            Long id = ((Number) selected.get("id")).longValue();
-            String filename = String.valueOf(selected.get("filename"));
-            runAsync(() -> api.getBytes("/api/gallery/" + id + "/file"),
-                bytes -> showReferencePreview(filename, bytes), feedback);
+            int index = items.getSelectionModel().getSelectedIndex();
+            showGalleryArtwork(items.getItems(), index, feedback);
         });
         if (artist) {
             publish.setOnAction(e -> {
@@ -1169,6 +1167,76 @@ public class ArtManagerApp extends Application {
         reload.run();
     }
 
+
+    private void showGalleryArtwork(List<Map<String,Object>> artworks, int startIndex, Label feedback) {
+        if (startIndex < 0 || startIndex >= artworks.size()) return;
+        Stage viewer = new Stage();
+        viewer.initOwner(stage);
+        ImageView artworkImage = new ImageView();
+        artworkImage.setPreserveRatio(true);
+        artworkImage.setSmooth(true);
+        artworkImage.setFitWidth(1050);
+        artworkImage.setFitHeight(650);
+        Label title = new Label();
+        title.setStyle("-fx-font-size:20px;-fx-font-weight:bold;-fx-text-fill:#e0d6da;");
+        Label metadata = new Label();
+        metadata.setWrapText(true);
+        metadata.setStyle("-fx-text-fill:#b49aa5;-fx-font-size:13px;");
+        Button previous = new Button("← Предыдущая");
+        Button next = new Button("Следующая →");
+        HBox navigation = new HBox(12, previous, next);
+        navigation.setAlignment(Pos.CENTER);
+        VBox content = new VBox(12, title, artworkImage, metadata, navigation);
+        content.setPadding(new Insets(18));
+        content.setAlignment(Pos.CENTER);
+        content.setStyle("-fx-background-color:#121013;");
+        Scene scene = new Scene(content, 1120, 820);
+        applyTheme(scene);
+        viewer.setScene(scene);
+        Runnable[] show = new Runnable[1];
+        final int[] current = {startIndex};
+        show[0] = () -> {
+            int index = current[0];
+            Map<String,Object> work = artworks.get(index);
+            long id = ((Number)work.get("id")).longValue();
+            title.setText(String.valueOf(work.getOrDefault("title", "Без названия")));
+            StringBuilder description = new StringBuilder();
+            Object category = work.get("category");
+            if (category != null && !String.valueOf(category).isBlank()) description.append("Категория: ").append(category);
+            Object text = work.get("description");
+            if (text != null && !String.valueOf(text).isBlank()) {
+                if (description.length() > 0) description.append("\\n");
+                description.append(text);
+            }
+            if (Boolean.TRUE.equals(work.get("featured"))) {
+                if (description.length() > 0) description.append("\\n");
+                description.append("★ Избранная работа");
+            }
+            if (work.get("artistName") != null) {
+                if (description.length() > 0) description.append("\\n");
+                description.append("Художник: ").append(work.get("artistName"));
+            }
+            metadata.setText(description + "\\nРабота " + (index + 1) + " из " + artworks.size());
+            previous.setDisable(index == 0);
+            next.setDisable(index == artworks.size() - 1);
+            artworkImage.setImage(null);
+            feedback.setText("Загружаем изображение…");
+            runAsync(() -> api.getBytes("/api/gallery/" + id + "/file"), bytes -> {
+                Image image = new Image(new ByteArrayInputStream(bytes));
+                if (image.isError()) {
+                    feedback.setText("Не удалось открыть изображение.");
+                } else {
+                    artworkImage.setImage(image);
+                    feedback.setText("");
+                }
+            }, feedback);
+        };
+        previous.setOnAction(e -> { if (current[0] > 0) { current[0]--; show[0].run(); } });
+        next.setOnAction(e -> { if (current[0] < artworks.size() - 1) { current[0]++; show[0].run(); } });
+        viewer.setTitle("Портфолио — просмотр работы");
+        viewer.show();
+        show[0].run();
+    }
 
     private void showRegularClientManager(VBox details) {
         Label heading=new Label("Постоянные клиенты");heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
