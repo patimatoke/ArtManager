@@ -521,18 +521,20 @@ private void showCreateOrder(){showCreateOrder(-1L);}
   if("ARTIST".equals(userRole)){Button add=button("＋ Добавить готовую работу");content.addView(add);add.setOnClickListener(v->showGalleryUpload());}
   content.addView(label("Фильтр по категориям",14,true));
   Spinner filter=spinner();String[] filters={"Все категории","Персонажи","Портреты","Фэнтези","Чиби","Фоны","Другое"};setSpinner(filter,filters);content.addView(filter);
+  LinearLayout results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);content.addView(results);
   Button refresh=button("Обновить галерею");content.addView(refresh);refresh.setOnClickListener(v->loadGallery());
   final JSONArray[] loaded={null};
   filter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
    public void onNothingSelected(android.widget.AdapterView<?> parent){}
    public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
-    if(loaded[0]!=null)renderGallery(loaded[0],position==0?"":filters[position]);
+    if(loaded[0]!=null)renderGallery(loaded[0],position==0?"":filters[position],results);
    }
   });
-  executor.execute(()->{try{JSONArray works=Api.requestArray(apiUrl,"GET","/api/gallery",null,accessToken);runOnUiThread(()->{loaded[0]=works;if(feedback!=null&&feedback.getParent()==content)content.removeView(feedback);renderGallery(works,filters[filter.getSelectedItemPosition()].equals("Все категории")?"":filters[filter.getSelectedItemPosition()]);});}catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
+  executor.execute(()->{try{JSONArray works=Api.requestArray(apiUrl,"GET","/api/gallery",null,accessToken);runOnUiThread(()->{loaded[0]=works;if(feedback!=null&&feedback.getParent()==content)content.removeView(feedback);renderGallery(works,filters[filter.getSelectedItemPosition()].equals("Все категории")?"":filters[filter.getSelectedItemPosition()],results);});}catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
  }
- private void renderGallery(JSONArray works,String selectedCategory){
-  if(works.length()==0){content.addView(label("Здесь пока нет работ. Галерея скоро наполнится творчеством!",14,false));return;}
+ private void renderGallery(JSONArray works,String selectedCategory,LinearLayout results){
+  results.removeAllViews();
+  if(works.length()==0){results.addView(label("Здесь пока нет работ. Галерея скоро наполнится творчеством!",14,false));return;}
   int shown=0;
   for(int i=0;i<works.length();i++){JSONObject work=works.optJSONObject(i);if(work==null)continue;
    String category=work.optString("category","");if(!selectedCategory.isEmpty()&&!selectedCategory.equals(category))continue;
@@ -547,9 +549,9 @@ private void showCreateOrder(){showCreateOrder(-1L);}
     Button visibility=button(work.optBoolean("publicVisible",true)?"Скрыть от клиентов":"Опубликовать для клиентов");item.addView(visibility);visibility.setOnClickListener(v->setArtworkVisibility(work,!work.optBoolean("publicVisible",true)));
     Button remove=button("Удалить работу");item.addView(remove);remove.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Удалить работу?").setMessage("Иллюстрация «"+title+"» будет удалена из галереи.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->deleteArtwork(id)).show());
    }
-   LinearLayout.LayoutParams lp=matchWrap();lp.bottomMargin=dp(12);content.addView(item,lp);
+   LinearLayout.LayoutParams lp=matchWrap();lp.bottomMargin=dp(12);results.addView(item,lp);
   }
-  if(shown==0)content.addView(label("В этой категории пока нет работ.",14,false));
+  if(shown==0)results.addView(label("В этой категории пока нет работ.",14,false));
  }
  private void editArtworkPresentation(JSONObject work){
   LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
