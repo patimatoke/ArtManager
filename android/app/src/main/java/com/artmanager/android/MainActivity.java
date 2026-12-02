@@ -516,21 +516,53 @@ private void showCreateOrder(){showCreateOrder(-1L);}
   catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});}
 
  private void loadGallery(){
-  buildPage("Галерея работ","Портфолио художника и опубликованные иллюстрации");feedback=message();feedback.setText("Загружаем галерею…");content.addView(feedback);
+  buildPage("Галерея работ","Портфолио художника и опубликованные иллюстрации");
+  feedback=message();feedback.setText("Загружаем галерею…");content.addView(feedback);
   if("ARTIST".equals(userRole)){Button add=button("＋ Добавить готовую работу");content.addView(add);add.setOnClickListener(v->showGalleryUpload());}
+  content.addView(label("Фильтр по категориям",14,true));
+  Spinner filter=spinner();String[] filters={"Все категории","Персонажи","Портреты","Фэнтези","Чиби","Фоны","Другое"};setSpinner(filter,filters);content.addView(filter);
   Button refresh=button("Обновить галерею");content.addView(refresh);refresh.setOnClickListener(v->loadGallery());
-  executor.execute(()->{try{JSONArray works=Api.requestArray(apiUrl,"GET","/api/gallery",null,accessToken);runOnUiThread(()->renderGallery(works));}catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
+  final JSONArray[] loaded={null};
+  filter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+   public void onNothingSelected(android.widget.AdapterView<?> parent){}
+   public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
+    if(loaded[0]!=null)renderGallery(loaded[0],position==0?"":filters[position]);
+   }
+  });
+  executor.execute(()->{try{JSONArray works=Api.requestArray(apiUrl,"GET","/api/gallery",null,accessToken);runOnUiThread(()->{loaded[0]=works;if(feedback!=null&&feedback.getParent()==content)content.removeView(feedback);renderGallery(works,filters[filter.getSelectedItemPosition()].equals("Все категории")?"":filters[filter.getSelectedItemPosition()]);});}catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
  }
- private void renderGallery(JSONArray works){
-  if(feedback!=null)content.removeView(feedback);if(works.length()==0){content.addView(label("Здесь пока нет работ. Галерея скоро наполнится творчеством!",14,false));return;}
-  for(int i=0;i<works.length();i++){JSONObject work=works.optJSONObject(i);if(work==null)continue;long id=work.optLong("id");String title=work.optString("title","Без названия");LinearLayout item=card();item.addView(label(title,18,true));
-   String description=work.optString("description","");if(!description.isEmpty())item.addView(label(description,14,false));String category=work.optString("category","");if(!category.isEmpty())item.addView(label("Категория: "+category,12,false));
+ private void renderGallery(JSONArray works,String selectedCategory){
+  if(works.length()==0){content.addView(label("Здесь пока нет работ. Галерея скоро наполнится творчеством!",14,false));return;}
+  int shown=0;
+  for(int i=0;i<works.length();i++){JSONObject work=works.optJSONObject(i);if(work==null)continue;
+   String category=work.optString("category","");if(!selectedCategory.isEmpty()&&!selectedCategory.equals(category))continue;
+   shown++;long id=work.optLong("id");String title=work.optString("title","Без названия");LinearLayout item=card();
+   item.addView(label((work.optBoolean("featured",false)?"★ ":"")+title,18,true));
+   String description=work.optString("description","");if(!description.isEmpty())item.addView(label(description,14,false));
+   if(!category.isEmpty())item.addView(label("Категория: "+category,12,false));
    item.addView(label("ARTIST".equals(userRole)?(work.optBoolean("publicVisible",true)?"Опубликовано для клиентов":"Приватная работа"):"Работа художника: "+work.optString("artistName",""),12,false));
    Button preview=button("Посмотреть изображение");item.addView(preview);preview.setOnClickListener(v->previewArtwork(id,title));
-   if("ARTIST".equals(userRole)){Button visibility=button(work.optBoolean("publicVisible",true)?"Скрыть от клиентов":"Опубликовать для клиентов");item.addView(visibility);visibility.setOnClickListener(v->setArtworkVisibility(work,!work.optBoolean("publicVisible",true)));
-    Button remove=button("Удалить работу");item.addView(remove);remove.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Удалить работу?").setMessage("Иллюстрация «"+title+"» будет удалена из галереи.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->deleteArtwork(id)).show());}
+   if("ARTIST".equals(userRole)){
+    Button presentation=button("Настроить портфолио");item.addView(presentation);presentation.setOnClickListener(v->editArtworkPresentation(work));
+    Button visibility=button(work.optBoolean("publicVisible",true)?"Скрыть от клиентов":"Опубликовать для клиентов");item.addView(visibility);visibility.setOnClickListener(v->setArtworkVisibility(work,!work.optBoolean("publicVisible",true)));
+    Button remove=button("Удалить работу");item.addView(remove);remove.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Удалить работу?").setMessage("Иллюстрация «"+title+"» будет удалена из галереи.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->deleteArtwork(id)).show());
+   }
    LinearLayout.LayoutParams lp=matchWrap();lp.bottomMargin=dp(12);content.addView(item,lp);
   }
+  if(shown==0)content.addView(label("В этой категории пока нет работ.",14,false));
+ }
+ private void editArtworkPresentation(JSONObject work){
+  LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+  form.addView(label("Категория работы",14,true));Spinner category=spinner();String[] values={"Без категории","Персонажи","Портреты","Фэнтези","Чиби","Фоны","Другое"};setSpinner(category,values);
+  String current=work.optString("category","");for(int i=0;i<values.length;i++)if(values[i].equals(current)){category.setSelection(i);break;}
+  CheckBox visible=new CheckBox(this);visible.setText("Показывать в публичном портфолио");visible.setTextColor(TEXT);visible.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));visible.setChecked(work.optBoolean("publicVisible",true));form.addView(visible);
+  CheckBox featured=new CheckBox(this);featured.setText("★ Избранная работа");featured.setTextColor(TEXT);featured.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));featured.setChecked(work.optBoolean("featured",false));form.addView(featured);
+  EditText order=field("Порядок отображения (0 — выше)",String.valueOf(work.optInt("displayOrder",0)),InputType.TYPE_CLASS_NUMBER);form.addView(order);
+  new AlertDialog.Builder(this).setTitle("Оформление портфолио").setView(form).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(dialog,which)->{
+   int displayOrder;try{displayOrder=Integer.parseInt(order.getText().toString().trim());if(displayOrder<0||displayOrder>10000)throw new NumberFormatException();}catch(Exception ex){toast("Порядок должен быть числом от 0 до 10000.");return;}
+   JSONObject body=new JSONObject();try{body.put("publicVisible",visible.isChecked());body.put("featured",featured.isChecked());body.put("displayOrder",displayOrder);body.put("category",category.getSelectedItemPosition()==0?"":values[category.getSelectedItemPosition()]);}catch(Exception ex){toast("Не удалось подготовить настройки.");return;}
+   executor.execute(()->{try{Api.request(apiUrl,"PATCH","/api/gallery/"+work.optLong("id")+"/presentation",body,accessToken);runOnUiThread(()->{toast("Портфолио обновлено!");loadGallery();});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});
+  }).show();
  }
  private void showGalleryUpload(){
   buildPage("Новая работа","Добавь иллюстрацию в своё портфолио");EditText title=field("Название работы","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
