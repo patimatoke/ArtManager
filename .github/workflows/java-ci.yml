@@ -19,6 +19,8 @@ jobs:
           cache: maven
       - name: Build all modules
         run: mvn --batch-mode --no-transfer-progress clean verify
+      - name: Build API Docker image
+        run: docker build --tag artmanager-api:ci .
 
   android-build:
     runs-on: ubuntu-latest
