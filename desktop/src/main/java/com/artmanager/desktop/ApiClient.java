@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.UUID;
 
 public class ApiClient {
-    public static final String API_URL = System.getProperty("artmanager.api", "http://localhost:8080");
+    public static final String API_URL = System.getProperty("artmanager.api", "https://artmanager-production.up.railway.app");
     private final HttpClient client = HttpClient.newHttpClient();
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
     private volatile String accessToken;
