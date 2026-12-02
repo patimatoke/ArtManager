@@ -1499,8 +1499,23 @@ public class ArtManagerApp extends Application {
         branding.setManaged("ARTIST".equals(currentUser.get("role")));
         VBox security = new VBox(8, new Label("Безопасность"), currentPassword, newPassword,
             repeatPassword, changePassword);
-        details.getChildren().setAll(heading, avatarHeader, account, new Separator(),
+        VBox profileContent = new VBox(12, heading, avatarHeader, account, new Separator(),
             publicProfile, branding, new Separator(), security, feedback);
+        profileContent.setFillWidth(true);
+        profileContent.setPadding(new Insets(4, 12, 16, 4));
+
+        ScrollPane profileScroll = new ScrollPane(profileContent);
+        profileScroll.setFitToWidth(true);
+        profileScroll.setFitToHeight(false);
+        profileScroll.setPannable(true);
+        profileScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        profileScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        profileScroll.setMaxWidth(Double.MAX_VALUE);
+        profileScroll.setStyle("-fx-background-color:transparent; -fx-background:transparent;");
+
+        details.setFillWidth(true);
+        details.getChildren().setAll(profileScroll);
+        VBox.setVgrow(profileScroll, Priority.ALWAYS);
     }
 
     private String initials(String name) {
