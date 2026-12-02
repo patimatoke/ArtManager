@@ -112,7 +112,7 @@ public class MainActivity extends Activity {
   addInfo("Сервер",apiUrl);
   TextView note=message(); note.setText("Общий аккаунт: заказы синхронизируются через сервер ArtManager."); content.addView(note);
   Button edit=button("✎ Редактировать профиль");content.addView(edit);edit.setOnClickListener(v->showProfileEditor(p));
-  if("ARTIST".equals(userRole)){Button priceManager=button("₽ Мой прайс-лист");content.addView(priceManager);priceManager.setOnClickListener(v->loadPriceManager());Button promoManager=button("% Мои промокоды");content.addView(promoManager);promoManager.setOnClickListener(v->loadPromoCodes());}
+  if("ARTIST".equals(userRole)){Button priceManager=button("₽ Мой прайс-лист");content.addView(priceManager);priceManager.setOnClickListener(v->loadPriceManager());Button promoManager=button("% Мои промокоды");content.addView(promoManager);promoManager.setOnClickListener(v->loadPromoCodes());Button regular=button("♡ Постоянные клиенты");content.addView(regular);regular.setOnClickListener(v->loadRegularClients());}
   Button orders=button("Мои заказы"); content.addView(orders); orders.setOnClickListener(v->loadOrders());
   Button gallery=button("Галерея работ"); content.addView(gallery); gallery.setOnClickListener(v->loadGallery());
   if("CLIENT".equals(userRole)){Button create=button("＋ Создать заказ");content.addView(create);create.setOnClickListener(v->showCreateOrder());Button artists=button("Найти художника");content.addView(artists);artists.setOnClickListener(v->loadArtists());}
