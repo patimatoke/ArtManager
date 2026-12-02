@@ -500,6 +500,7 @@ public class ArtManagerApp extends Application {
         Label data=new Label("Клиент: "+order.get("clientName")+"\nХудожник: "+Objects.toString(order.get("artistName"),"Не назначен")+
             "\nТип: "+order.get("orderType")+"\nФон: "+order.get("backgroundType")+
             "\nСтоимость: "+(order.get("agreedPrice")==null?"не указана":order.get("agreedPrice")+" ₽")+
+            (order.get("couponCode")==null?"":"\nПромокод: "+order.get("couponCode")+" · −"+order.get("couponDiscountPercent")+"% (−"+order.get("couponDiscountAmount")+" ₽)")+
             "\nОписание: "+order.get("description")+"\nПерсонаж: "+Objects.toString(order.get("characterDetails"),"—"));
         data.setWrapText(true);
         data.setStyle("-fx-text-fill:#cfc4ca;-fx-padding:10;-fx-background-color:#1d191e;-fx-background-radius:10;");

@@ -348,6 +348,7 @@ public class MainActivity extends Activity {
   String character=o.optString("characterDetails","");if(!character.isEmpty())addInfo("Персонаж",character);
   addInfo("Клиент",o.optString("clientName","—"));addInfo("Художник",o.optString("artistName","—"));
   addInfo("Стоимость",o.isNull("agreedPrice")?"Не указана":o.optString("agreedPrice")+" ₽");
+   if(!o.isNull("couponCode"))addInfo("Промокод"," "+o.optString("couponCode")+" · скидка "+o.optInt("couponDiscountPercent")+"% (−"+o.optString("couponDiscountAmount","0")+" ₽)");
   String due=o.optString("dueDate","");addInfo("Срок",due.isEmpty()?"Пока не назначен":due);
   if("ARTIST".equals(userRole))renderStatusActions(o);
   TextView refTitle=label("Референсы и изображения",17,true);content.addView(refTitle);
