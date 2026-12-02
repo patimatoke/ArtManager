@@ -1555,6 +1555,13 @@ public class ArtManagerApp extends Application {
                     Label time=new Label(formatChatTimestamp(m.get("createdAt")));
                     time.setStyle("-fx-text-fill:#81747b;-fx-font-size:9px;");
                     VBox bubble=new VBox(5,author,kind,body,time);
+                    if(m.get("editedAt")!=null){Label edited=new Label("изменено");edited.setStyle("-fx-text-fill:#81747b;-fx-font-size:9px;");bubble.getChildren().add(edited);}
+                    if(own){
+                        HBox actions=new HBox(5);Button edit=new Button("Изменить"),remove=new Button("Удалить");
+                        edit.setOnAction(ev->{TextInputDialog dialog=new TextInputDialog(Objects.toString(m.get("body"),""));dialog.initOwner(stage);dialog.setTitle("Изменить сообщение");dialog.setHeaderText("Отредактируйте текст");dialog.showAndWait().ifPresent(value->{if(!value.isBlank())runAsync(()->api.patch("/api/orders/"+chatOrderId+"/messages/"+m.get("id"),Map.of("body",value.trim())),saved->loadMessages(chatOrderId,messagesBox),status);});});
+                        remove.setOnAction(ev->{Alert confirm=new Alert(Alert.AlertType.CONFIRMATION,"Сообщение будет удалено у обоих участников.",ButtonType.CANCEL,ButtonType.OK);confirm.initOwner(stage);confirm.setHeaderText("Удалить сообщение?");confirm.showAndWait().filter(choice->choice==ButtonType.OK).ifPresent(choice->runAsync(()->{api.delete("/api/orders/"+chatOrderId+"/messages/"+m.get("id"));return true;},saved->loadMessages(chatOrderId,messagesBox),status));});
+                        actions.getChildren().addAll(edit,remove);bubble.getChildren().add(actions);
+                    }
                     bubble.setMaxWidth(520);
                     bubble.setPadding(new Insets(9,12,9,12));
                     bubble.setStyle(own

@@ -22,6 +22,7 @@ public class OrderMessage {
     private String body;
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
+    private Instant editedAt;
 
     protected OrderMessage() {}
     public OrderMessage(CommissionOrder order, AppUser author, OrderMessageType type, String body) {
@@ -34,4 +35,6 @@ public class OrderMessage {
     public OrderMessageType getType() { return type; }
     public String getBody() { return body; }
     public Instant getCreatedAt() { return createdAt; }
+    public Instant getEditedAt() { return editedAt; }
+    public void edit(String body) { this.body=body; this.editedAt=Instant.now(); }
 }

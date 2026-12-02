@@ -24,6 +24,7 @@ public class MainActivity extends Activity {
  private final ExecutorService executor=Executors.newSingleThreadExecutor();
  private SharedPreferences preferences;
  private String apiUrl, accessToken, userRole="CLIENT", userName="";
+ private long currentUserId;
  private LinearLayout content;
  private TextView feedback;
  private boolean registrationMode;
@@ -96,7 +97,7 @@ public class MainActivity extends Activity {
    catch(Exception ex){runOnUiThread(()->{submit.setEnabled(true);feedback.setText(friendlyError(ex));});}});
  }
  private void showProfile(JSONObject p) {
-  userRole=p.optString("role","CLIENT"); userName=p.optString("displayName","Пользователь");
+  userRole=p.optString("role","CLIENT"); userName=p.optString("displayName","Пользователь"); currentUserId=p.optLong("id",0);
   buildPage("Мой профиль","Добро пожаловать в ArtManager");
   if(p.optBoolean("avatarAvailable",false)){Button avatar=button("Посмотреть аватар");content.addView(avatar);avatar.setOnClickListener(v->previewOwnImage("/api/users/me/avatar","Мой аватар"));}
   addInfo("Имя",userName); addInfo("Почта",p.optString("email","—"));

@@ -34,12 +34,13 @@ public class OrderCollaborationController {
 
     public record CreateMessageRequest(@NotNull OrderMessageType type,
                                        @NotBlank @Size(max = 3000) String body) {}
+    public record EditMessageRequest(@NotBlank @Size(max = 3000) String body) {}
     public record MessageResponse(Long id, Long authorId, String authorName, UserRole authorRole,
-                                  OrderMessageType type, String body, Instant createdAt) {
+                                  OrderMessageType type, String body, Instant createdAt, Instant editedAt) {
         static MessageResponse from(OrderMessage m) {
             return new MessageResponse(m.getId(), m.getAuthor().getId(),
                 m.getAuthor().getDisplayName(), m.getAuthor().getRole(),
-                m.getType(), m.getBody(), m.getCreatedAt());
+                m.getType(), m.getBody(), m.getCreatedAt(), m.getEditedAt());
         }
     }
     public record StatusHistoryResponse(Long id, String changedBy, OrderStatus previousStatus,
@@ -70,6 +71,27 @@ public class OrderCollaborationController {
             request.type(), request.body().trim()));
         notifications.notifyNewMessage(order, user, request.type());
         return MessageResponse.from(saved);
+    }
+
+    @PatchMapping("/messages/{messageId}")
+    public MessageResponse editMessage(@PathVariable Long orderId,@PathVariable Long messageId,
+            @Valid @RequestBody EditMessageRequest request,Authentication auth) {
+        AppUser user=authorize(orderId,auth);
+        OrderMessage message=messages.findById(messageId).filter(m->m.getOrder().getId().equals(orderId))
+            .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Message not found."));
+        if(!message.getAuthor().getId().equals(user.getId())) throw new AccessDeniedException("Only the author can edit this message.");
+        message.edit(request.body().trim());
+        return MessageResponse.from(messages.save(message));
+    }
+
+    @DeleteMapping("/messages/{messageId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteMessage(@PathVariable Long orderId,@PathVariable Long messageId,Authentication auth) {
+        AppUser user=authorize(orderId,auth);
+        OrderMessage message=messages.findById(messageId).filter(m->m.getOrder().getId().equals(orderId))
+            .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Message not found."));
+        if(!message.getAuthor().getId().equals(user.getId())) throw new AccessDeniedException("Only the author can delete this message.");
+        messages.delete(message);
     }
 
     @GetMapping("/history")
