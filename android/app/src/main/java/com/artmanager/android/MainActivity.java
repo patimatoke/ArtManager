@@ -103,12 +103,71 @@ public class MainActivity extends Activity {
   String bio=p.optString("bio",""), contacts=p.optString("contactInfo","");
   addInfo("О себе",bio.trim().isEmpty()?"Пока ничего не указано":bio); addInfo("Контакты",contacts.trim().isEmpty()?"Не указаны":contacts); addInfo("Сервер",apiUrl);
   TextView note=message(); note.setText("Общий аккаунт: заказы синхронизируются через сервер ArtManager."); content.addView(note);
-  if("CLIENT".equals(userRole)){Button create=button("＋ Создать заказ");content.addView(create);create.setOnClickListener(v->showCreateOrder());}
+  if("CLIENT".equals(userRole)){Button create=button("＋ Создать заказ");content.addView(create);create.setOnClickListener(v->showCreateOrder());Button artists=button("Найти художника");content.addView(artists);artists.setOnClickListener(v->loadArtists());}
   Button orders=button("Мои заказы"); content.addView(orders); orders.setOnClickListener(v->loadOrders());
   Button gallery=button("Галерея работ"); content.addView(gallery); gallery.setOnClickListener(v->loadGallery());
   Button logout=button("Выйти из аккаунта"); content.addView(logout); logout.setOnClickListener(v->{accessToken=null;showAuthScreen();});
  }
 
+ private void loadArtists(){
+  buildPage("Художники","Найди автора, чьи работы тебе близки");
+  feedback=message();feedback.setText("Загружаем каталог…");content.addView(feedback);
+  Button refresh=button("Обновить список");content.addView(refresh);refresh.setOnClickListener(v->loadArtists());
+  executor.execute(()->{try{JSONArray artists=Api.requestArray(apiUrl,"GET","/api/artists",null,null);runOnUiThread(()->renderArtists(artists));}
+   catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
+ }
+ private void renderArtists(JSONArray artists){
+  if(feedback!=null)content.removeView(feedback);
+  if(artists.length()==0){content.addView(label("Пока нет зарегистрированных художников.",14,false));return;}
+  for(int i=0;i<artists.length();i++){JSONObject artist=artists.optJSONObject(i);if(artist==null)continue;long id=artist.optLong("id");String name=artist.optString("displayName","Художник");
+   LinearLayout item=card();item.addView(label(name,19,true));
+   String tagline=artist.optString("tagline","");if(!tagline.isEmpty())item.addView(label(tagline,14,false));
+   String specialization=artist.optString("specialization","");if(!specialization.isEmpty())item.addView(label("Специализация: "+specialization,13,false));
+   double rating=artist.optDouble("averageRating",0);long count=artist.optLong("reviewCount",0);
+   item.addView(label(count>0?String.format(java.util.Locale.getDefault(),"★ %.1f · отзывов: %d",rating,count):"Пока без отзывов",13,false));
+   String bio=artist.optString("bio","");if(!bio.isEmpty())item.addView(label(bio,13,false));
+   Button open=button("Открыть профиль");item.addView(open);open.setOnClickListener(v->loadPublicArtist(id));
+   LinearLayout.LayoutParams lp=matchWrap();lp.bottomMargin=dp(12);content.addView(item,lp);
+  }
+ }
+ private void loadPublicArtist(long artistId){
+  buildPage("Профиль художника","Портфолио, отзывы и информация об авторе");feedback=message();feedback.setText("Загружаем профиль…");content.addView(feedback);
+  executor.execute(()->{try{JSONObject profile=Api.request(apiUrl,"GET","/api/artists/"+artistId,null,null);JSONArray reviews=Api.requestArray(apiUrl,"GET","/api/artists/"+artistId+"/reviews",null,null);runOnUiThread(()->renderPublicArtist(profile,reviews));}
+   catch(Exception ex){runOnUiThread(()->feedback.setText(friendlyError(ex)));}});
+ }
+ private void renderPublicArtist(JSONObject p,JSONArray reviews){
+  if(feedback!=null)content.removeView(feedback);long artistId=p.optLong("id");String name=p.optString("displayName","Художник");
+  addInfo("Художник",name);String tagline=p.optString("tagline","");if(!tagline.isEmpty())addInfo("О себе в двух словах",tagline);
+  String specialization=p.optString("specialization","");if(!specialization.isEmpty())addInfo("Специализация",specialization);
+  String bio=p.optString("bio","");addInfo("Описание",bio.isEmpty()?"Художник пока не добавил описание.":bio);
+  String contact=p.optString("contactInfo","");if(!contact.isEmpty())addInfo("Контакты",contact);
+  double rating=p.optDouble("averageRating",0);long count=p.optLong("reviewCount",0);
+  addInfo("Рейтинг",count>0?String.format(java.util.Locale.getDefault(),"★ %.1f из 5 · %d отзывов",rating,count):"Пока нет отзывов");
+  if(p.optBoolean("avatarAvailable",false)){Button avatar=button("Посмотреть аватар");content.addView(avatar);avatar.setOnClickListener(v->previewPublicImage("/api/artists/"+artistId+"/avatar",name));}
+  if(p.optBoolean("coverAvailable",false)){Button cover=button("Посмотреть обложку");content.addView(cover);cover.setOnClickListener(v->previewPublicImage("/api/artists/"+artistId+"/cover","Обложка · "+name));}
+  TextView galleryTitle=label("Портфолио",19,true);content.addView(galleryTitle);JSONArray gallery=p.optJSONArray("gallery");
+  if(gallery==null||gallery.length()==0)content.addView(label("Художник пока не опубликовал работы.",13,false));
+  else for(int i=0;i<gallery.length();i++){JSONObject art=gallery.optJSONObject(i);if(art==null)continue;long artId=art.optLong("id");String artTitle=art.optString("title","Без названия");
+   LinearLayout item=card();item.addView(label(artTitle,16,true));String desc=art.optString("description","");if(!desc.isEmpty())item.addView(label(desc,13,false));
+   String category=art.optString("category","");if(!category.isEmpty())item.addView(label(category,12,false));
+   Button view=button("Открыть работу");item.addView(view);view.setOnClickListener(v->previewPublicImage("/api/artists/"+artistId+"/gallery/"+artId+"/file",artTitle));content.addView(item,matchWrap());
+  }
+  TextView reviewTitle=label("Отзывы клиентов",19,true);content.addView(reviewTitle);
+  if(reviews.length()==0)content.addView(label("Пока отзывов нет.",13,false));
+  else for(int i=0;i<reviews.length();i++){JSONObject review=reviews.optJSONObject(i);if(review==null)continue;LinearLayout item=card();
+   item.addView(label(review.optString("clientName","Клиент")+" · "+review.optString("orderTitle","Заказ"),14,true));
+   int stars=review.optInt("rating",0);item.addView(label("★".repeat(Math.max(0,Math.min(5,stars)))+"☆".repeat(Math.max(0,5-stars)),16,true));
+   String comment=review.optString("comment","");if(!comment.isEmpty())item.addView(label(comment,14,false));
+   String date=review.optString("createdAt","");if(date.length()>=10)item.addView(label(date.substring(0,10),11,false));content.addView(item,matchWrap());
+  }
+  Button back=button("← К каталогу художников");content.addView(back);back.setOnClickListener(v->loadArtists());
+  Button orders=button("Перейти к моим заказам");content.addView(orders);orders.setOnClickListener(v->loadOrders());
+ }
+ private void previewPublicImage(String path,String title){
+  toast("Загружаем изображение…");executor.execute(()->{try{byte[] bytes=Api.download(apiUrl,path,null);android.graphics.Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+   runOnUiThread(()->{if(bitmap==null){toast("Не удалось открыть изображение.");return;}ImageView image=new ImageView(this);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);image.setMaxHeight(dp(560));image.setScaleType(ImageView.ScaleType.FIT_CENTER);new AlertDialog.Builder(this).setTitle(title).setView(image).setPositiveButton("Закрыть",null).show();});}
+   catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});
+ }
  private void loadOrders() {
   buildPage("Мои заказы","Твои проекты и их текущие статусы");
   feedback=message(); feedback.setText("Загружаем заказы…"); content.addView(feedback);
