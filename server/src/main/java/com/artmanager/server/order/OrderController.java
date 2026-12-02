@@ -17,6 +17,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.transaction.annotation.Transactional;
+import java.math.RoundingMode;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
@@ -27,30 +29,33 @@ public class OrderController {
     private final OrderStatusHistoryRepository history;
     private final PriceItemRepository prices;
     private final NotificationService notifications;
+    private final PromoCodeRepository coupons;
+    private final PromoCodeRedemptionRepository redemptions;
 
     public OrderController(OrderRepository orders, UserRepository users, OrderStatusHistoryRepository history,
-                           PriceItemRepository prices, NotificationService notifications) {
+                           PriceItemRepository prices, NotificationService notifications, PromoCodeRepository coupons, PromoCodeRedemptionRepository redemptions) {
         this.orders = orders; this.users = users; this.history = history; this.prices = prices;
-        this.notifications = notifications;
+        this.notifications = notifications; this.coupons = coupons; this.redemptions = redemptions;
     }
     public record CreateOrderRequest(@NotBlank @Size(max = 120) String title,
         @NotNull OrderType orderType, @NotNull BackgroundType backgroundType,
-        @NotBlank @Size(max = 4000) String description, @Size(max = 2000) String characterDetails, @NotNull Long artistId, Long priceItemId) {}
+        @NotBlank @Size(max = 4000) String description, @Size(max = 2000) String characterDetails, @NotNull Long artistId, Long priceItemId, @Size(max=32) String couponCode) {}
     public record UpdateStatusRequest(@NotNull OrderStatus status) {}
     public record UpdatePlanningRequest(java.time.LocalDate dueDate, @NotNull @Min(1) @Max(5) Integer priority) {}
     public record OrderResponse(Long id, Long clientId, String clientName, String title,
         OrderType orderType, BackgroundType backgroundType, String description,
         String characterDetails, OrderStatus status, BigDecimal agreedPrice, String priceTitle, Long artistId, String artistName,
-        Instant createdAt, Instant updatedAt, java.time.LocalDate dueDate, Integer priority) {
+        Instant createdAt, Instant updatedAt, java.time.LocalDate dueDate, Integer priority, String couponCode, Integer couponDiscountPercent, BigDecimal couponDiscountAmount) {
         static OrderResponse from(CommissionOrder o) {
             return new OrderResponse(o.getId(), o.getClient().getId(), o.getClient().getDisplayName(),
                 o.getTitle(), o.getOrderType(), o.getBackgroundType(), o.getDescription(),
                 o.getCharacterDetails(), o.getStatus(), o.getAgreedPrice(), o.getPriceTitle(),
                 o.getArtist() == null ? null : o.getArtist().getId(),
-                o.getArtist() == null ? "Не назначен" : o.getArtist().getDisplayName(), o.getCreatedAt(), o.getUpdatedAt(), o.getDueDate(), o.getPriority());
+                o.getArtist() == null ? "Не назначен" : o.getArtist().getDisplayName(), o.getCreatedAt(), o.getUpdatedAt(), o.getDueDate(), o.getPriority(), o.getCouponCode(), o.getCouponDiscountPercent(), o.getCouponDiscountAmount());
         }
     }
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
     public OrderResponse create(@Valid @RequestBody CreateOrderRequest request, Authentication auth) {
         AppUser client = currentUser(auth);
         if (client.getRole() != UserRole.CLIENT) throw new AccessDeniedException("Only clients can create orders.");
@@ -67,9 +72,31 @@ public class OrderController {
             agreedPrice = item.getEffectivePrice();
             priceTitle = item.getTitle();
         }
+        PromoCode appliedCoupon = null;
+        BigDecimal couponDiscount = BigDecimal.ZERO;
+        Integer couponPercent = null;
+        if (request.couponCode() != null && !request.couponCode().isBlank()) {
+            String normalizedCode = PromoCode.normalize(request.couponCode());
+            appliedCoupon = coupons.findByArtist_IdAndCodeIgnoreCase(artist.getId(), normalizedCode)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Промокод не найден у выбранного художника."));
+            if (!appliedCoupon.isAvailable()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Срок действия промокода истёк или лимит использований исчерпан.");
+            if (redemptions.existsByPromoCode_IdAndClient_Id(appliedCoupon.getId(), client.getId()))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Вы уже использовали этот промокод.");
+            if (agreedPrice == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Для промокода сначала выберите услугу из прайс-листа.");
+            couponPercent = appliedCoupon.getDiscountPercent();
+            BigDecimal discounted = agreedPrice.multiply(BigDecimal.valueOf(100 - couponPercent)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+            couponDiscount = agreedPrice.subtract(discounted);
+            agreedPrice = discounted;
+        }
         CommissionOrder saved = orders.save(new CommissionOrder(client, artist, request.title().trim(),
             request.orderType(), request.backgroundType(), request.description().trim(),
             request.characterDetails() == null ? null : request.characterDetails().trim(), agreedPrice, priceTitle));
+        if (appliedCoupon != null) {
+            appliedCoupon.recordUse(); coupons.save(appliedCoupon);
+            saved.setCouponDetails(appliedCoupon.getCode(), couponPercent, couponDiscount);
+            saved = orders.save(saved);
+            redemptions.save(new PromoCodeRedemption(appliedCoupon, client, saved));
+        }
         notifications.notifyNewOrder(saved);
         return OrderResponse.from(saved);
     }
