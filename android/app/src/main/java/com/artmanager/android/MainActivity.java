@@ -31,6 +31,8 @@ public class MainActivity extends Activity {
  private JSONObject currentOrder;
  private long currentOrderId;
  private String pendingGalleryTitle="", pendingGalleryDescription="", pendingGalleryCategory="Другое";
+ private final java.util.Map<Long,android.graphics.Bitmap> galleryThumbnailCache=new java.util.concurrent.ConcurrentHashMap<>();
+ private final java.util.Set<Long> galleryThumbnailLoading=java.util.concurrent.ConcurrentHashMap.newKeySet();
 
  @Override protected void onCreate(Bundle state) {
   super.onCreate(state); getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG);
@@ -539,15 +541,25 @@ private void showCreateOrder(){showCreateOrder(-1L);}
   for(int i=0;i<works.length();i++){JSONObject work=works.optJSONObject(i);if(work==null)continue;
    String category=work.optString("category","");if(!selectedCategory.isEmpty()&&!selectedCategory.equals(category))continue;
    shown++;long id=work.optLong("id");String title=work.optString("title","Без названия");LinearLayout item=card();
-   item.addView(label((work.optBoolean("featured",false)?"★ ":"")+title,18,true));
-   String description=work.optString("description","");if(!description.isEmpty())item.addView(label(description,14,false));
-   if(!category.isEmpty())item.addView(label("Категория: "+category,12,false));
-   item.addView(label("ARTIST".equals(userRole)?(work.optBoolean("publicVisible",true)?"Опубликовано для клиентов":"Приватная работа"):"Работа художника: "+work.optString("artistName",""),12,false));
-   Button preview=button("Посмотреть изображение");item.addView(preview);final int artworkIndex=i;preview.setOnClickListener(v->previewArtwork(works,artworkIndex));
+   LinearLayout top=new LinearLayout(this);top.setOrientation(LinearLayout.HORIZONTAL);top.setGravity(Gravity.CENTER_VERTICAL);
+   ImageView thumbnail=new ImageView(this);thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);thumbnail.setBackgroundColor(CARD);
+   LinearLayout.LayoutParams imageLp=new LinearLayout.LayoutParams(dp(112),dp(112));imageLp.rightMargin=dp(12);top.addView(thumbnail,imageLp);
+   LinearLayout textColumn=new LinearLayout(this);textColumn.setOrientation(LinearLayout.VERTICAL);textColumn.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+   textColumn.addView(label((work.optBoolean("featured",false)?"★ ":"")+title,17,true));
+   String description=work.optString("description","");if(!description.isEmpty())textColumn.addView(label(description,13,false));
+   if(!category.isEmpty())textColumn.addView(label("Категория: "+category,12,false));
+   textColumn.addView(label("ARTIST".equals(userRole)?(work.optBoolean("publicVisible",true)?"Опубликовано для клиентов":"Приватная работа"):"Работа художника: "+work.optString("artistName",""),12,false));
+   top.addView(textColumn);item.addView(top);
+   android.graphics.Bitmap cached=galleryThumbnailCache.get(id);
+   if(cached!=null)thumbnail.setImageBitmap(cached);else{
+    thumbnail.setImageDrawable(null);
+    if(galleryThumbnailLoading.add(id))executor.execute(()->{try{byte[] bytes=Api.download(apiUrl,"/api/gallery/"+id+"/file",accessToken);android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);int sample=1;while(options.outWidth/sample>320||options.outHeight/sample>320)sample*=2;options.inJustDecodeBounds=false;options.inSampleSize=sample;android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);if(bitmap!=null)galleryThumbnailCache.put(id,bitmap);runOnUiThread(()->{galleryThumbnailLoading.remove(id);if(bitmap!=null&&thumbnail.getParent()!=null)thumbnail.setImageBitmap(bitmap);});}catch(Exception ex){galleryThumbnailLoading.remove(id);}});
+   }
+   Button preview=button("Открыть работу");item.addView(preview);final int artworkIndex=i;preview.setOnClickListener(v->previewArtwork(works,artworkIndex));
    if("ARTIST".equals(userRole)){
     Button presentation=button("Настроить портфолио");item.addView(presentation);presentation.setOnClickListener(v->editArtworkPresentation(work));
     Button visibility=button(work.optBoolean("publicVisible",true)?"Скрыть от клиентов":"Опубликовать для клиентов");item.addView(visibility);visibility.setOnClickListener(v->setArtworkVisibility(work,!work.optBoolean("publicVisible",true)));
-    Button remove=button("Удалить работу");item.addView(remove);remove.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Удалить работу?").setMessage("Иллюстрация «"+title+"» будет удалена из галереи.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->deleteArtwork(id)).show());
+    Button remove=button("Удалить работу");item.addView(remove);remove.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Удалить работу?").setMessage("Иллюстрация «"+title+"» будет удалена из галереи.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(dialog,w)->deleteArtwork(id)).show());
    }
    LinearLayout.LayoutParams lp=matchWrap();lp.bottomMargin=dp(12);results.addView(item,lp);
   }

@@ -1053,11 +1053,44 @@ public class ArtManagerApp extends Application {
         ListView<Map<String,Object>> items = new ListView<>();
         items.setPrefHeight(300);
         items.setCellFactory(v -> new ListCell<>() {
+            private final ImageView thumbnail = new ImageView();
+            private final Label title = new Label();
+            private final Label subtitle = new Label();
+            private final VBox text = new VBox(5, title, subtitle);
+            private final HBox row = new HBox(12, thumbnail, text);
+            {
+                thumbnail.setFitWidth(92); thumbnail.setFitHeight(76);
+                thumbnail.setPreserveRatio(true); thumbnail.setSmooth(true);
+                row.setAlignment(Pos.CENTER_LEFT); row.setPadding(new Insets(6));
+                title.setStyle("-fx-text-fill:#e0d6da;-fx-font-weight:bold;-fx-font-size:14px;");
+                subtitle.setStyle("-fx-text-fill:#b49aa5;-fx-font-size:12px;");
+                subtitle.setWrapText(true);
+            }
             @Override protected void updateItem(Map<String,Object> item, boolean empty) {
                 super.updateItem(item, empty);
-                if (empty || item == null) setText(null);
-                else setText(item.get("title") + " · " + item.get("artistName") +
-                    (item.get("description") == null ? "" : "\\n" + item.get("description")));
+                if (empty || item == null) { setGraphic(null); setText(null); return; }
+                Object idValue = item.get("id");
+                long artworkId = idValue instanceof Number ? ((Number) idValue).longValue() : -1;
+                title.setText((Boolean.TRUE.equals(item.get("featured")) ? "★ " : "") + item.get("title"));
+                subtitle.setText(String.valueOf(item.getOrDefault("artistName", "")) +
+                    (item.get("description") == null ? "" : " · " + item.get("description")));
+                thumbnail.setImage(null);
+                setGraphic(row);
+                if (artworkId > 0) {
+                    Thread loader = new Thread(() -> {
+                        try {
+                            byte[] bytes = api.getBytes("/api/gallery/" + artworkId + "/file");
+                            Image image = new Image(new ByteArrayInputStream(bytes), 180, 140, true, true);
+                            Platform.runLater(() -> {
+                                Map<String,Object> current = getItem();
+                                Object currentId = current == null ? null : current.get("id");
+                                if (currentId instanceof Number && ((Number) currentId).longValue() == artworkId)
+                                    thumbnail.setImage(image);
+                            });
+                        } catch (Exception ignored) { }
+                    }, "artmanager-gallery-thumb-" + artworkId);
+                    loader.setDaemon(true); loader.start();
+                }
             }
         });
         Label feedback = new Label();
