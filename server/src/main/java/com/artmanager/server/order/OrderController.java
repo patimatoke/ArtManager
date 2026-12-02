@@ -64,7 +64,7 @@ public class OrderController {
             if (item.getOrderType() != request.orderType() || item.getBackgroundType() != request.backgroundType()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected price does not match the order options.");
             }
-            agreedPrice = item.getPrice();
+            agreedPrice = item.getEffectivePrice();
             priceTitle = item.getTitle();
         }
         CommissionOrder saved = orders.save(new CommissionOrder(client, artist, request.title().trim(),
