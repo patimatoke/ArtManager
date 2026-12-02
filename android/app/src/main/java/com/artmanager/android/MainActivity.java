@@ -425,7 +425,27 @@ public class MainActivity extends Activity {
   }
  }
 
- private void showCreateOrder(){showCreateOrder(-1L);}
+   private void editChatMessage(JSONObject message){
+   EditText input=field("Текст сообщения",message.optString("body",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+   new AlertDialog.Builder(this).setTitle("Изменить сообщение").setView(input).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(dialog,which)->{
+    String value=input.getText().toString().trim();if(value.isEmpty()){toast("Сообщение не может быть пустым.");return;}
+    JSONObject body=new JSONObject();try{body.put("body",value);}catch(Exception ignored){}
+    executor.execute(()->{try{Api.request(apiUrl,"PATCH","/api/orders/"+currentOrderId+"/messages/"+message.optLong("id"),body,accessToken);JSONArray fresh=Api.requestArray(apiUrl,"GET","/api/orders/"+currentOrderId+"/messages",null,accessToken);runOnUiThread(()->showChat(fresh));}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});
+   }).show();
+  }
+  private void deleteChatMessage(long id){
+   new AlertDialog.Builder(this).setTitle("Удалить сообщение?").setMessage("Оно исчезнет из переписки у обоих участников.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(dialog,which)->executor.execute(()->{try{Api.delete(apiUrl,"/api/orders/"+currentOrderId+"/messages/"+id,accessToken);JSONArray fresh=Api.requestArray(apiUrl,"GET","/api/orders/"+currentOrderId+"/messages",null,accessToken);runOnUiThread(()->showChat(fresh));}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}})).show();
+  }
+  private void pickChatAttachment(){
+   Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("*/*");intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/jpeg","image/png","image/webp","application/pdf"});startActivityForResult(intent,4106);
+  }
+  private void uploadChatAttachment(Uri uri){
+   toast("Прикрепляем файл…");executor.execute(()->{try{String mime=getContentResolver().getType(uri);if(mime==null)throw new IOException("Не удалось определить тип файла.");byte[] bytes=readPickedImage(uri,10*1024*1024);Api.upload(apiUrl,"/api/orders/"+currentOrderId+"/attachments",bytes,"attachment",mime,accessToken);JSONArray updated=Api.requestArray(apiUrl,"GET","/api/orders/"+currentOrderId+"/messages",null,accessToken);runOnUiThread(()->{toast("Файл прикреплён к переписке!");showChat(updated);});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});
+  }
+  private void loadChatAttachments(LinearLayout box){
+   executor.execute(()->{try{JSONArray rows=Api.requestArray(apiUrl,"GET","/api/orders/"+currentOrderId+"/attachments",null,accessToken);runOnUiThread(()->{box.removeAllViews();if(rows.length()==0){box.addView(label("Пока нет вложений.",12,false));return;}for(int i=0;i<rows.length();i++){JSONObject file=rows.optJSONObject(i);if(file==null)continue;long id=file.optLong("id");String name=file.optString("filename","Файл"),mime=file.optString("contentType","");Button item=button((mime.startsWith("image/")?"▧ ":"PDF · ")+name+" · "+(file.optLong("sizeBytes")/1024)+" КБ");box.addView(item);item.setOnClickListener(v->{if(mime.startsWith("image/"))executor.execute(()->{try{byte[] bytes=Api.download(apiUrl,"/api/orders/"+currentOrderId+"/attachments/"+id+"/file",accessToken);android.graphics.Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length);runOnUiThread(()->{if(bitmap==null){toast("Не удалось открыть изображение.");return;}ImageView image=new ImageView(this);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);image.setMaxHeight(dp(520));new AlertDialog.Builder(this).setTitle(name).setView(image).setPositiveButton("Закрыть",null).show();});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});else toast("PDF можно открыть из версии Windows ArtManager.");});}});}catch(Exception ex){runOnUiThread(()->box.addView(label(friendlyError(ex),12,false)));}});
+  }
+private void showCreateOrder(){showCreateOrder(-1L);}
  private void showCreateOrder(long preferredArtistId) {
   buildPage("Новый заказ","Выбери художника и опиши свою идею");
   feedback=message();feedback.setText("Загружаем художников и прайс-листы…");content.addView(feedback);
