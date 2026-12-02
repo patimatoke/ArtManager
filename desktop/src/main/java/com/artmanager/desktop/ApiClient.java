@@ -42,7 +42,9 @@ public class ApiClient {
                                       HttpRequest.BodyPublisher publisher) throws Exception {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(API_URL + path));
         if (contentType != null) b.header("Content-Type", contentType);
-        if (accessToken != null) b.header("Authorization", "Bearer " + accessToken);
+        // Public authentication endpoints must not receive an old/stale JWT.
+        if (accessToken != null && !path.startsWith("/api/auth/"))
+            b.header("Authorization", "Bearer " + accessToken);
         if (method.equals("GET")) b.GET();
         else b.method(method, publisher == null ? HttpRequest.BodyPublishers.noBody() : publisher);
         HttpResponse<String> response = client.send(b.build(), HttpResponse.BodyHandlers.ofString());
