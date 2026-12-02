@@ -192,13 +192,15 @@ public class ArtManagerApp extends Application {
             calendar.setOnAction(e -> showArtistCalendar(details));
             Button managePrices = new Button("Прайс-лист");
             managePrices.setOnAction(e -> showPriceManager(details));
+            Button manageCoupons = new Button("Промокоды");
+            manageCoupons.setOnAction(e -> showPromoCodeManager(details));
             Button gallery = new Button("Галерея");
             gallery.setOnAction(e -> showGallery(details));
             Button finance = new Button("Финансы");
             finance.setOnAction(e -> showFinance(details));
             Button faq = new Button("FAQ и помощь");
             faq.setOnAction(e -> showFaq(details, null, true));
-            VBox left = new VBox(14,refresh,overview,calendar,managePrices,finance,gallery,faq,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
+            VBox left = new VBox(14,refresh,overview,calendar,managePrices,manageCoupons,finance,gallery,faq,filters,ordersList); left.getStyleClass().add("sidebar"); VBox.setVgrow(ordersList,Priority.ALWAYS);
             ordersList.getSelectionModel().selectedItemProperty().addListener((o,old,item)->{ if(item!=null) showOrder(item,details); });
             BorderPane root = new BorderPane(); root.setTop(top); BorderPane.setMargin(top,new Insets(18));
             root.setLeft(left); BorderPane.setMargin(left,new Insets(12,10,15,18)); root.setCenter(details);
@@ -418,6 +420,7 @@ public class ArtManagerApp extends Application {
         ComboBox<String> background=new ComboBox<>(); background.getItems().addAll("NONE","DETAILED"); background.setValue("NONE");
         TextArea description=new TextArea(); description.setPromptText("Опишите желаемый рисунок"); description.setPrefRowCount(5);
         TextArea character=new TextArea(); character.setPromptText("Описание персонажа (необязательно)"); character.setPrefRowCount(3);
+        TextField couponCode=field("Промокод (необязательно)");
         ComboBox<String> artistChoice=new ComboBox<>(); artistChoice.setPromptText("Выберите художника");
         Map<String,Long> artistIds=new HashMap<>();
         runAsync(()->mapper.readValue(api.get("/api/artists"),new TypeReference<List<Map<String,Object>>>(){}),rows->{
@@ -449,10 +452,11 @@ public class ArtManagerApp extends Application {
             Map<String,Object> request=new LinkedHashMap<>();request.put("title",title.getText());request.put("artistId",artistIds.get(artistChoice.getValue()));request.put("orderType",type.getValue());
             request.put("backgroundType",background.getValue());request.put("description",description.getText());request.put("characterDetails",character.getText());
             if(priceChoice.getValue()!=null)request.put("priceItemId",priceIds.get(priceChoice.getValue()));
+            if(!couponCode.getText().isBlank())request.put("couponCode",couponCode.getText().trim());
             return api.post("/api/orders",request);
         },response->{feedback.setText("Заказ создан!");loadOrders(list,details);},feedback));
         details.getChildren().setAll(new Label("Новый заказ"),title,new Label("Тип работы"),type,
-            new Label("Художник"),artistChoice,new Label("Фон"),background,new Label("Стоимость"),priceChoice,priceInfo,description,character,save,feedback);
+            new Label("Художник"),artistChoice,new Label("Фон"),background,new Label("Стоимость"),priceChoice,priceInfo,description,character,new Label("Промокод"),couponCode,save,feedback);
     }
 
     private String orderStatusText(String status) {
@@ -1160,6 +1164,22 @@ public class ArtManagerApp extends Application {
         content.getChildren().add(feedback);
         details.getChildren().setAll(content);
         reload.run();
+    }
+
+    private void showPromoCodeManager(VBox details) {
+        Label heading=new Label("Промокоды");heading.setStyle("-fx-font-size:22px;-fx-font-weight:bold;");
+        ListView<Map<String,Object>> items=new ListView<>();items.setPrefHeight(220);
+        items.setCellFactory(v->new ListCell<>(){@Override protected void updateItem(Map<String,Object> p,boolean empty){super.updateItem(p,empty);setText(empty||p==null?null:p.get("code")+" · −"+p.get("discountPercent")+"% · использован "+p.get("usedCount")+"/"+(p.get("maxUses")==null?"∞":p.get("maxUses"))+(Boolean.TRUE.equals(p.get("available"))?" · действует":" · не действует"));}});
+        TextField code=field("Код (например ART15)");TextField percent=field("Скидка в процентах (1–90)");
+        TextField starts=field("Начало действия: ГГГГ-ММ-ДД");TextField ends=field("Окончание действия: ГГГГ-ММ-ДД");TextField limit=field("Лимит использований (пусто — без лимита)");
+        Label feedback=new Label();Button save=new Button("Создать промокод"),remove=new Button("Отключить"),clear=new Button("Очистить");final Long[] editing={null};
+        Runnable reset=()->{editing[0]=null;items.getSelectionModel().clearSelection();code.clear();percent.clear();starts.clear();ends.clear();limit.clear();save.setText("Создать промокод");};
+        Runnable refresh=()->runAsync(()->mapper.readValue(api.get("/api/coupons"),new TypeReference<List<Map<String,Object>>>(){}),rows->items.getItems().setAll(rows),feedback);
+        items.getSelectionModel().selectedItemProperty().addListener((o,old,p)->{if(p==null)return;editing[0]=((Number)p.get("id")).longValue();code.setText(String.valueOf(p.get("code")));percent.setText(String.valueOf(p.get("discountPercent")));starts.setText(p.get("startsAt")==null?"":String.valueOf(p.get("startsAt")));ends.setText(p.get("endsAt")==null?"":String.valueOf(p.get("endsAt")));limit.setText(p.get("maxUses")==null?"":String.valueOf(p.get("maxUses")));save.setText("Сохранить изменения");});
+        save.setOnAction(e->{try{String c=code.getText().trim();Integer pc=Integer.valueOf(percent.getText().trim());java.time.LocalDate from=starts.getText().trim().isEmpty()?null:java.time.LocalDate.parse(starts.getText().trim()),to=ends.getText().trim().isEmpty()?null:java.time.LocalDate.parse(ends.getText().trim());Integer max=limit.getText().trim().isEmpty()?null:Integer.valueOf(limit.getText().trim());if(!c.matches("[A-Za-z0-9_-]{3,32}")||pc<1||pc>90||(max!=null&&max<1)||(from!=null&&to!=null&&to.isBefore(from)))throw new IllegalArgumentException("Проверь код, скидку, лимит и даты.");Map<String,Object> body=new LinkedHashMap<>();body.put("code",c);body.put("discountPercent",pc);body.put("startsAt",from);body.put("endsAt",to);body.put("maxUses",max);runAsync(()->editing[0]==null?api.post("/api/coupons",body):api.put("/api/coupons/"+editing[0],body),r->{feedback.setText("Промокод сохранён.");reset.run();refresh.run();},feedback);}catch(Exception ex){feedback.setText(ex.getMessage()==null?"Проверь введённые данные.":ex.getMessage());}});
+        remove.setOnAction(e->{if(editing[0]==null){feedback.setText("Выбери промокод в списке.");return;}Long id=editing[0];runAsync(()->{api.delete("/api/coupons/"+id);return true;},r->{feedback.setText("Промокод отключён.");reset.run();refresh.run();},feedback);});
+        clear.setOnAction(e->reset.run());
+        details.getChildren().setAll(heading,items,new Label("Код"),code,new Label("Размер скидки"),percent,new Label("Период действия"),starts,ends,new Label("Лимит использований"),limit,new Label("Один клиент может применить каждый промокод только один раз. Пустой лимит означает отсутствие ограничения."),new HBox(8,save,remove,clear),feedback);refresh.run();
     }
 
     private void showPriceManager(VBox details) {
