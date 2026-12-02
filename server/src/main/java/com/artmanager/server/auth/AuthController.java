@@ -19,10 +19,13 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final String artistRegistrationCode;
+    private final PasswordResetService passwordResetService;
 
     public AuthController(UserRepository users, PasswordEncoder passwordEncoder, JwtService jwtService,
+                          PasswordResetService passwordResetService,
                           @Value("${app.auth.artist-registration-code:}") String artistRegistrationCode) {
         this.users = users; this.passwordEncoder = passwordEncoder; this.jwtService = jwtService;
+        this.passwordResetService = passwordResetService;
         this.artistRegistrationCode = artistRegistrationCode;
     }
 
@@ -34,6 +37,12 @@ public class AuthController {
         String artistRegistrationCode
     ) {}
     public record LoginRequest(@NotBlank @Email String email, @NotBlank String password) {}
+    public record PasswordResetRequest(@NotBlank @Email String email) {}
+    public record PasswordResetConfirmRequest(
+        @NotBlank @Email String email,
+        @NotBlank @Size(min = 6, max = 6) String code,
+        @NotBlank @Size(min = 8, max = 72) String newPassword
+    ) {}
     public record UserResponse(Long id, String displayName, String email, UserRole role) {}
     public record AuthResponse(String token, String tokenType, long expiresIn, UserResponse user) {}
 
@@ -64,6 +73,24 @@ public class AuthController {
             .<ResponseEntity<?>>map(user -> ResponseEntity.ok(authResponse(user)))
             .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(Map.of("error", "Invalid email or password.")));
+    }
+
+
+    @PostMapping("/password-reset/request")
+    public ResponseEntity<?> requestPasswordReset(@Valid @RequestBody PasswordResetRequest request) {
+        passwordResetService.requestReset(request.email());
+        return ResponseEntity.ok(Map.of("message",
+            "Если аккаунт с такой почтой существует, код восстановления отправлен."));
+    }
+
+    @PostMapping("/password-reset/confirm")
+    public ResponseEntity<?> confirmPasswordReset(@Valid @RequestBody PasswordResetConfirmRequest request) {
+        try {
+            passwordResetService.confirmReset(request.email(), request.code(), request.newPassword());
+            return ResponseEntity.ok(Map.of("message", "Пароль успешно изменён."));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+        }
     }
 
     private AuthResponse authResponse(AppUser user) {
