@@ -98,15 +98,75 @@ public class MainActivity extends Activity {
  private void showProfile(JSONObject p) {
   userRole=p.optString("role","CLIENT"); userName=p.optString("displayName","Пользователь");
   buildPage("Мой профиль","Добро пожаловать в ArtManager");
+  if(p.optBoolean("avatarAvailable",false)){Button avatar=button("Посмотреть аватар");content.addView(avatar);avatar.setOnClickListener(v->previewOwnImage("/api/users/me/avatar","Мой аватар"));}
   addInfo("Имя",userName); addInfo("Почта",p.optString("email","—"));
   addInfo("Роль","ARTIST".equals(userRole)?"Художник":"Клиент");
   String bio=p.optString("bio",""), contacts=p.optString("contactInfo","");
-  addInfo("О себе",bio.trim().isEmpty()?"Пока ничего не указано":bio); addInfo("Контакты",contacts.trim().isEmpty()?"Не указаны":contacts); addInfo("Сервер",apiUrl);
+  addInfo("О себе",bio.trim().isEmpty()?"Пока ничего не указано":bio); addInfo("Контакты",contacts.trim().isEmpty()?"Не указаны":contacts);
+  if("ARTIST".equals(userRole)){
+   String tagline=p.optString("tagline","");String specialization=p.optString("specialization","");
+   addInfo("Краткое описание",tagline.isEmpty()?"Не указано":tagline);addInfo("Специализация",specialization.isEmpty()?"Не указана":specialization);
+   addInfo("Цвет оформления",p.optString("accentColor","#482b36"));
+   if(p.optBoolean("coverAvailable",false)){Button cover=button("Посмотреть обложку");content.addView(cover);cover.setOnClickListener(v->previewOwnImage("/api/users/me/cover","Обложка профиля"));}
+  }
+  addInfo("Сервер",apiUrl);
   TextView note=message(); note.setText("Общий аккаунт: заказы синхронизируются через сервер ArtManager."); content.addView(note);
-  if("CLIENT".equals(userRole)){Button create=button("＋ Создать заказ");content.addView(create);create.setOnClickListener(v->showCreateOrder());Button artists=button("Найти художника");content.addView(artists);artists.setOnClickListener(v->loadArtists());}
+  Button edit=button("✎ Редактировать профиль");content.addView(edit);edit.setOnClickListener(v->showProfileEditor(p));
   Button orders=button("Мои заказы"); content.addView(orders); orders.setOnClickListener(v->loadOrders());
   Button gallery=button("Галерея работ"); content.addView(gallery); gallery.setOnClickListener(v->loadGallery());
+  if("CLIENT".equals(userRole)){Button create=button("＋ Создать заказ");content.addView(create);create.setOnClickListener(v->showCreateOrder());Button artists=button("Найти художника");content.addView(artists);artists.setOnClickListener(v->loadArtists());}
   Button logout=button("Выйти из аккаунта"); content.addView(logout); logout.setOnClickListener(v->{accessToken=null;showAuthScreen();});
+ }
+ private void showProfileEditor(JSONObject p){
+  buildPage("Редактирование профиля","Обнови информацию, которую увидят другие пользователи");
+  EditText display=field("Имя и отображаемое имя",p.optString("displayName",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+  EditText bio=field("О себе",p.optString("bio",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+  EditText contacts=field("Контакты (ссылки, Telegram и т. п.)",p.optString("contactInfo",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+  content.addView(label("Основная информация",16,true));content.addView(display);content.addView(bio);content.addView(contacts);
+  Spinner colors=null;EditText tagline=null;EditText specialization=null;
+  if("ARTIST".equals(userRole)){
+   tagline=field("Короткая фраза о твоём творчестве",p.optString("tagline",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+   specialization=field("Специализация",p.optString("specialization",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+   content.addView(label("Страница художника",16,true));content.addView(tagline);content.addView(specialization);
+   content.addView(label("Приглушённый цвет акцента",14,true));colors=spinner();
+   String[] names={"Бордовый · #482b36","Тёмный винный · #35212a","Графитовый сливовый · #3b3038","Пыльный сливовый · #40343c","Тёплый бордо · #51404a","Серо-сливовый · #5a4650"};
+   String[] values={"#482b36","#35212a","#3b3038","#40343c","#51404a","#5a4650"};setSpinner(colors,names);String current=p.optString("accentColor","#482b36");for(int i=0;i<values.length;i++)if(values[i].equalsIgnoreCase(current))colors.setSelection(i);content.addView(colors);
+  }
+  Button save=button("Сохранить изменения");content.addView(save);
+  Button avatar=button(p.optBoolean("avatarAvailable",false)?"Изменить аватар":"Загрузить аватар");content.addView(avatar);avatar.setOnClickListener(v->pickProfileImage(4104));
+  if(p.optBoolean("avatarAvailable",false)){Button remove=button("Удалить аватар");content.addView(remove);remove.setOnClickListener(v->confirmDeleteProfileImage("/api/users/me/avatar","Удалить аватар?"));}
+  if("ARTIST".equals(userRole)){
+   Button cover=button(p.optBoolean("coverAvailable",false)?"Изменить обложку":"Загрузить обложку");content.addView(cover);cover.setOnClickListener(v->pickProfileImage(4105));
+   if(p.optBoolean("coverAvailable",false)){Button removeCover=button("Удалить обложку");content.addView(removeCover);removeCover.setOnClickListener(v->confirmDeleteProfileImage("/api/users/me/cover","Удалить обложку?"));}
+  }
+  TextView hint=message();hint.setText("Аватар: JPEG, PNG или WebP до 5 МБ. Обложка: до 8 МБ.");content.addView(hint);
+  save.setOnClickListener(v->{
+   String name=display.getText().toString().trim(),about=bio.getText().toString().trim(),contact=contacts.getText().toString().trim();
+   if(name.isEmpty()||name.length()>80||about.length()>1000||contact.length()>200){toast("Проверь имя (до 80 символов), описание (до 1000) и контакты (до 200).");return;}
+   JSONObject profile=new JSONObject();try{profile.put("displayName",name);profile.put("bio",about);profile.put("contactInfo",contact);}catch(Exception ex){toast("Не удалось подготовить профиль.");return;}
+   JSONObject branding=null;if("ARTIST".equals(userRole)){branding=new JSONObject();try{branding.put("tagline",tagline.getText().toString().trim());branding.put("specialization",specialization.getText().toString().trim());String selected=colors.getSelectedItem().toString();branding.put("accentColor",selected.substring(selected.indexOf("#")));}catch(Exception ex){toast("Не удалось подготовить оформление.");return;}}
+   JSONObject finalBranding=branding;save.setEnabled(false);hint.setText("Сохраняем профиль…");
+   executor.execute(()->{try{Api.request(apiUrl,"PATCH","/api/users/me/profile",profile,accessToken);JSONObject updated=finalBranding==null?Api.request(apiUrl,"GET","/api/users/me",null,accessToken):Api.request(apiUrl,"PATCH","/api/users/me/artist-branding",finalBranding,accessToken);runOnUiThread(()->{toast("Профиль обновлён!");showProfile(updated);});}
+    catch(Exception ex){runOnUiThread(()->{save.setEnabled(true);hint.setText(friendlyError(ex));});}});
+  });
+  Button back=button("← Назад в профиль");content.addView(back);back.setOnClickListener(v->showProfile(p));
+ }
+ private void pickProfileImage(int requestCode){
+  Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("image/*");startActivityForResult(intent,requestCode);
+ }
+ private void previewOwnImage(String path,String title){
+  executor.execute(()->{try{byte[] bytes=Api.download(apiUrl,path,accessToken);android.graphics.Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length);runOnUiThread(()->{if(bitmap==null){toast("Не удалось открыть изображение.");return;}ImageView image=new ImageView(this);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);image.setMaxHeight(dp(560));image.setScaleType(ImageView.ScaleType.FIT_CENTER);new AlertDialog.Builder(this).setTitle(title).setView(image).setPositiveButton("Закрыть",null).show();});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});
+ }
+ private void confirmDeleteProfileImage(String path,String title){
+  new AlertDialog.Builder(this).setTitle(title).setMessage("Изображение будет удалено из профиля.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->executor.execute(()->{try{Api.delete(apiUrl,path,accessToken);JSONObject updated=Api.request(apiUrl,"GET","/api/users/me",null,accessToken);runOnUiThread(()->{toast("Изображение удалено.");showProfile(updated);});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}})).show();
+ }
+ private void uploadProfileImage(Uri uri,int requestCode){
+  int max=requestCode==4104?5*1024*1024:8*1024*1024;
+  executor.execute(()->{try{String mime=getContentResolver().getType(uri);if(mime==null)mime="image/jpeg";if(!mime.equals("image/jpeg")&&!mime.equals("image/png")&&!mime.equals("image/webp"))throw new IOException("Поддерживаются только JPEG, PNG и WebP.");
+   byte[] bytes=readPickedImage(uri,max);String endpoint=requestCode==4104?"/api/users/me/avatar":"/api/users/me/cover";
+   JSONObject updated=Api.upload(apiUrl,endpoint,bytes,requestCode==4104?"avatar":"cover",mime,accessToken);
+   runOnUiThread(()->{toast(requestCode==4104?"Аватар обновлён!":"Обложка обновлена!");showProfile(updated);});
+  }catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});
  }
 
  private void loadArtists(){
@@ -299,10 +359,11 @@ public class MainActivity extends Activity {
  private void setSpinner(Spinner s,String[] values){ArrayAdapter<String>a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(a);}
  private void pickReference(){Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("image/*");startActivityForResult(intent,4102);}
  @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
-  super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK||data==null||data.getData()==null)return;Uri uri=data.getData();if(requestCode==4102){uploadReference(uri);return;}if(requestCode==4103)uploadGalleryArtwork(uri);
+  super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK||data==null||data.getData()==null)return;Uri uri=data.getData();if(requestCode==4102){uploadReference(uri);return;}if(requestCode==4103){uploadGalleryArtwork(uri);return;}if(requestCode==4104||requestCode==4105)uploadProfileImage(uri,requestCode);
  }
- private byte[] readPickedImage(Uri uri)throws Exception{try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
-  if(in==null)throw new IOException("Не удалось открыть изображение.");byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){out.write(buffer,0,n);if(out.size()>10*1024*1024)throw new IOException("Максимальный размер изображения — 10 МБ.");}return out.toByteArray();}}
+ private byte[] readPickedImage(Uri uri)throws Exception{return readPickedImage(uri,10*1024*1024);}
+ private byte[] readPickedImage(Uri uri,int maxBytes)throws Exception{try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+  if(in==null)throw new IOException("Не удалось открыть изображение.");byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){out.write(buffer,0,n);if(out.size()>maxBytes)throw new IOException("Файл слишком большой. Максимум: "+(maxBytes/(1024*1024))+" МБ.");}return out.toByteArray();}}
  private void uploadReference(Uri uri){toast("Загружаем изображение…");executor.execute(()->{try{String mime=getContentResolver().getType(uri);if(mime==null)mime="image/jpeg";Api.upload(apiUrl,"/api/orders/"+currentOrderId+"/references",readPickedImage(uri),"reference",mime,accessToken);runOnUiThread(()->{toast("Референс прикреплён!");loadOrder(currentOrderId);});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});}
  private void uploadGalleryArtwork(Uri uri){toast("Публикуем работу в галерее…");executor.execute(()->{try{String mime=getContentResolver().getType(uri);if(mime==null)mime="image/jpeg";JSONObject fields=new JSONObject();fields.put("title",pendingGalleryTitle);fields.put("description",pendingGalleryDescription);fields.put("category",pendingGalleryCategory);Api.upload(apiUrl,"/api/gallery",readPickedImage(uri),"artwork",mime,accessToken,fields);runOnUiThread(()->{toast("Работа добавлена в галерею!");loadGallery();});}catch(Exception ex){runOnUiThread(()->toast(friendlyError(ex)));}});}
  private void renderReferences(JSONArray refs){if(refs.length()==0){content.addView(label("Пока нет прикреплённых изображений.",13,false));return;}
