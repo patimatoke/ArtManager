@@ -406,6 +406,7 @@ public class MainActivity extends Activity {
  }
  private void setPriceSpinner(Spinner spinner,JSONArray prices){String[] names=new String[prices.length()+1];names[0]="Без выбранной услуги";for(int i=0;i<prices.length();i++){JSONObject p=prices.optJSONObject(i);names[i+1]=p==null?"Услуга":p.optString("title","Услуга")+" — "+(p.optBoolean("discountActive",false)?p.optString("effectivePrice",p.optString("price"))+" ₽ (−"+p.optInt("discountPercent")+"%, было "+p.optString("price")+" ₽)":p.optString("price")+" ₽");}setSpinner(spinner,names);}
  private void renderCreateOrder(JSONArray artists,JSONArray prices,long preferredArtistId) {
+   final JSONArray[] selectedPrices={prices};
   content.removeView(feedback);
   if(artists.length()==0){content.addView(message());toast("Пока нет доступных художников.");return;}
   EditText title=field("Название заказа","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -421,14 +422,14 @@ public class MainActivity extends Activity {
   content.addView(label("Услуга из прайс-листа",14,true));
   Spinner priceSpinner=spinner();setPriceSpinner(priceSpinner,prices);content.addView(priceSpinner);
   artistSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-   @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){JSONObject selected=artists.optJSONObject(position);if(selected==null)return;priceSpinner.setEnabled(false);executor.execute(()->{try{JSONArray own=Api.requestArray(apiUrl,"GET","/api/artists/"+selected.optLong("id")+"/prices",null,null);runOnUiThread(()->{setPriceSpinner(priceSpinner,own);priceSpinner.setEnabled(true);});}catch(Exception ex){runOnUiThread(()->{setPriceSpinner(priceSpinner,new JSONArray());priceSpinner.setEnabled(true);toast(friendlyError(ex));});}});}
+   @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){JSONObject selected=artists.optJSONObject(position);if(selected==null)return;priceSpinner.setEnabled(false);executor.execute(()->{try{JSONArray own=Api.requestArray(apiUrl,"GET","/api/artists/"+selected.optLong("id")+"/prices",null,null);runOnUiThread(()->{selectedPrices[0]=own;setPriceSpinner(priceSpinner,own);priceSpinner.setEnabled(true);});}catch(Exception ex){runOnUiThread(()->{setPriceSpinner(priceSpinner,new JSONArray());priceSpinner.setEnabled(true);toast(friendlyError(ex));});}});}
    @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
   });
   content.addView(label("Тип работы",14,true));Spinner typeSpinner=spinner();setSpinner(typeSpinner,new String[]{"Скетч","Лайнарт","Цветная работа","Полная иллюстрация"});content.addView(typeSpinner);
   content.addView(label("Фон",14,true));Spinner bgSpinner=spinner();setSpinner(bgSpinner,new String[]{"Без фона","Детализированный"});content.addView(bgSpinner);
    content.addView(label("Промокод (необязательно)",14,true));content.addView(couponCode);
   priceSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-   @Override public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){if(pos>0){JSONObject item=prices.optJSONObject(pos-1);if(item!=null){typeSpinner.setSelection(typeIndex(item.optString("orderType","SKETCH")));bgSpinner.setSelection("DETAILED".equals(item.optString("backgroundType"))?1:0);}}}
+   @Override public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){if(pos>0){JSONObject item=selectedPrices[0].optJSONObject(pos-1);if(item!=null){typeSpinner.setSelection(typeIndex(item.optString("orderType","SKETCH")));bgSpinner.setSelection("DETAILED".equals(item.optString("backgroundType"))?1:0);}}}
    @Override public void onNothingSelected(android.widget.AdapterView<?> p){}
   });
   Button send=button("Отправить заказ");content.addView(send);
@@ -436,7 +437,7 @@ public class MainActivity extends Activity {
    JSONObject artist=artists.optJSONObject(artistSpinner.getSelectedItemPosition());if(artist==null)return;
    String[] types={"SKETCH","LINEART","FULL_COLOR","FULL_ILLUSTRATION"};
    JSONObject body=new JSONObject();try{body.put("title",t);body.put("description",d);body.put("characterDetails",character.getText().toString().trim());body.put("artistId",artist.optLong("id"));body.put("orderType",types[typeSpinner.getSelectedItemPosition()]);body.put("backgroundType",bgSpinner.getSelectedItemPosition()==1?"DETAILED":"NONE");
-    int selected=priceSpinner.getSelectedItemPosition();if(selected>0){JSONObject price=prices.optJSONObject(selected-1);if(price!=null)body.put("priceItemId",price.optLong("id"));}if(!couponCode.getText().toString().trim().isEmpty())body.put("couponCode",couponCode.getText().toString().trim());
+    int selected=priceSpinner.getSelectedItemPosition();if(selected>0){JSONObject price=selectedPrices[0].optJSONObject(selected-1);if(price!=null)body.put("priceItemId",price.optLong("id"));}if(!couponCode.getText().toString().trim().isEmpty())body.put("couponCode",couponCode.getText().toString().trim());
    }catch(Exception ex){toast("Не удалось подготовить заказ.");return;}
    send.setEnabled(false);executor.execute(()->{try{JSONObject created=Api.request(apiUrl,"POST","/api/orders",body,accessToken);long id=created.optLong("id");runOnUiThread(()->{toast("Заказ создан! Теперь можно прикрепить референсы.");loadOrder(id);});}
     catch(Exception ex){runOnUiThread(()->{send.setEnabled(true);toast(friendlyError(ex));});}});
