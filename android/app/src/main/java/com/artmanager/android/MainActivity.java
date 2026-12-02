@@ -543,7 +543,7 @@ private void showCreateOrder(){showCreateOrder(-1L);}
    String description=work.optString("description","");if(!description.isEmpty())item.addView(label(description,14,false));
    if(!category.isEmpty())item.addView(label("Категория: "+category,12,false));
    item.addView(label("ARTIST".equals(userRole)?(work.optBoolean("publicVisible",true)?"Опубликовано для клиентов":"Приватная работа"):"Работа художника: "+work.optString("artistName",""),12,false));
-   Button preview=button("Посмотреть изображение");item.addView(preview);preview.setOnClickListener(v->previewArtwork(works,i));
+   Button preview=button("Посмотреть изображение");item.addView(preview);final int artworkIndex=i;preview.setOnClickListener(v->previewArtwork(works,artworkIndex));
    if("ARTIST".equals(userRole)){
     Button presentation=button("Настроить портфолио");item.addView(presentation);presentation.setOnClickListener(v->editArtworkPresentation(work));
     Button visibility=button(work.optBoolean("publicVisible",true)?"Скрыть от клиентов":"Опубликовать для клиентов");item.addView(visibility);visibility.setOnClickListener(v->setArtworkVisibility(work,!work.optBoolean("publicVisible",true)));
